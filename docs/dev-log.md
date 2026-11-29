@@ -12,6 +12,20 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — The solution builds in parallel again; actions updated [CI-FIX-2026-11-29]
+
+- **Helpers built twice (X-09):** the references removed properties, the platform among them, that the solution sets. Each
+  helper was then built once for the solution and once for the app, at the same time and into the same files, and the
+  first run of the workflow failed with CS2012. They remove what would change a helper's own output and no more;
+  `build.ps1` passes no PublishAot, which the project has.
+- **Actions:** the four proposals of Dependabot, with the commits compared to the official tags.
+- **Not taken:** NAudio.Wasapi 3.3.0. It hides `IMMNotificationClient`, which the capture uses to follow the output device.
+- **Verified:** on a clean checkout the failure came back, and is gone. Debug and Release solution, publish and
+  Platform=x64, twice each, build no project twice.
+- **Known:** `dotnet build -o` still builds Core and Windows twice, since the helpers must not share that folder.
+
+-----
+
 ## 2026-11-29 (unreleased) — Tests of the controller, sessions, auto-start, audit group G11 [G11-UI-2026-11-29]
 
 - **Seams (E-13, X-04):** the controller gets its keyboard, hook and session from outside, so its lifecycle has tests;

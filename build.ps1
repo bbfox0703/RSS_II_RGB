@@ -255,7 +255,6 @@ if ($exitCode -eq 0 -and $Target -in "All", "App") {
             Invoke-Dotnet publish $APP_PROJ `
                 -c Release `
                 -r $RID `
-                "-p:PublishAot=true" `
                 "-p:IlcUseEnvironmentalTools=true" `
                 -o $DIST_DIR `
                 --nologo `

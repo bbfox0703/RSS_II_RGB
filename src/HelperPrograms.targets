@@ -3,10 +3,11 @@
   <!--
     Builds the programs of @(HelperProgram) and copies each one, with all it needs, into its Folder beside the output.
     They are references so that restoring this project restores them, and are not linked: an AOT app must not contain
-    their libraries. The removed properties are those a command line or a publish sets for this project alone.
+    their libraries. The removed properties are those that would change a helper's own output, and no more: a project
+    that is reached with two different sets of properties is built twice at once, into the same files.
   -->
   <PropertyGroup>
-    <HelperUndefine>RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishAot;PublishTrimmed;PublishSingleFile;OutputPath;OutDir;PublishDir;Platform</HelperUndefine>
+    <HelperUndefine>RuntimeIdentifier;SelfContained;OutputPath;OutDir</HelperUndefine>
   </PropertyGroup>
 
   <ItemGroup>

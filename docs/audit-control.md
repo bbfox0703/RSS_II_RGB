@@ -30,7 +30,7 @@
 | G7 | 鍵盤 hook 與 scan code | 7 | Medium | Win32KeyboardHook、ScancodeResolver |
 | G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
 | G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImporter、GifCropWindow、GifBakeHost、KbAnim |
-| G10 | 建置、發佈與 CI | 23 | Medium | release.yml、csproj、build.ps1 |
+| G10 | 建置、發佈與 CI | 24 | Medium | release.yml、csproj、build.ps1 |
 | G11 | App UI 與平台服務其餘項 | 12 | High | Program、TrayIconManager、L、Win32StartupManager |
 
 ## G1 — 關機與生命週期
@@ -210,6 +210,7 @@
 | F-22 | Nit | AOT App 設了 `BuiltInComInteropSupport=true`（待驗證是否為無效開關） | Code | Fixed |  | [G10-BUILD-2026-11-29] 移除後 AOT 發佈、檔案對話框與系統匣驗證正常 |
 | F-23 | Nit | CI 與 repo 衛生小項（無 `concurrency`／`timeout-minutes`、測試結果不上傳、`.claude/` 未忽略） | Code | Fixed |  | [G10-BUILD-2026-11-29] coverlet 先前已移除 |
 | X-08 | Low | `build.cmd` 帶參數時以目前資料夾為根（`shift` 會移動 `%0`）；從別處執行時 SDK 不依 `global.json` | Code | Fixed |  | [G10-BUILD-2026-11-29] 驗證 F-16 時發現 |
+| X-09 | Medium | 乾淨 clone 平行建置 solution 時 helper 被建兩次、互搶檔案（CS2012），由 G10 引入 | Code | Fixed |  | [CI-FIX-2026-11-29] CI 試跑時發現；helper 參照只移除必要屬性 |
 
 ## G11 — App UI 與平台服務其餘項
 
