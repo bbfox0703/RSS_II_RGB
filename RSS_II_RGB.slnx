@@ -7,6 +7,7 @@
     <Project Path="src/RSS_II_RGB.Windows/RSS_II_RGB.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/RSS_II_RGB.App.Tests/RSS_II_RGB.App.Tests.csproj" />
     <Project Path="tests/RSS_II_RGB.Core.Tests/RSS_II_RGB.Core.Tests.csproj" />
   </Folder>
 </Solution>

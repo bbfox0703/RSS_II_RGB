@@ -25,6 +25,6 @@ public interface IEffectLayer
     /// <summary>When true the compositor drops this layer (transient effects that have ended).</summary>
     bool IsComplete { get; }
 
-    /// <summary>Fill <paramref name="target"/> (107 pixels, pre-cleared) for this tick.</summary>
+    /// <summary>Fill <paramref name="target"/> (one pixel per LED of the context's profile, pre-cleared) for this tick.</summary>
     void Render(Span<Rgb> target, in EffectContext ctx);
 }

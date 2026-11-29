@@ -34,6 +34,11 @@ public sealed class MetricOverlayLayer : IEffectLayer
     public MetricOverlayLayer(string id, SensorState state, IReadOnlyList<MetricBar> bars,
                               double[] percentThresholds, double[] tempThresholds, int zOrder = 500)
     {
+        if (percentThresholds.Length < 3 || tempThresholds.Length < 3)
+        {
+            throw new ArgumentException("Three thresholds are needed for the four levels.");
+        }
+
         Id = id;
         _state = state;
         _bars = bars;
@@ -70,7 +75,7 @@ public sealed class MetricOverlayLayer : IEffectLayer
             {
                 foreach (int cell in cells)
                 {
-                    target[cell] = NoData;
+                    Set(target, cell, NoData);
                 }
                 continue;
             }
@@ -81,8 +86,16 @@ public sealed class MetricOverlayLayer : IEffectLayer
 
             for (int i = 0; i < cells.Length; i++)
             {
-                target[cells[i]] = i < lit ? color : Unlit;
+                Set(target, cells[i], i < lit ? color : Unlit);
             }
+        }
+    }
+
+    private static void Set(Span<Rgb> target, int cell, Rgb color)
+    {
+        if ((uint)cell < (uint)target.Length)
+        {
+            target[cell] = color;
         }
     }
 

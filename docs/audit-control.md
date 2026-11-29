@@ -28,7 +28,7 @@
 | G5 | SensorsHost pipe 與 helper 生命週期 | 15 | Medium | SensorService、NamedPipeSensorFeed、SensorState、SensorsHost/Program |
 | G6 | 音訊擷取 | 10 | Medium | AudioProvider |
 | G7 | 鍵盤 hook 與 scan code | 7 | Medium | Win32KeyboardHook、ScancodeResolver |
-| G8 | 裝置 HID I/O 與 profile | 11 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
+| G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
 | G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImportService、GifCropWindow、GifBakeHost、KbAnim |
 | G10 | 建置、發佈與 CI | 22 | Medium | release.yml、csproj、build.ps1 |
 | G11 | App UI 與平台服務其餘項 | 10 | Low | Program、TrayIconManager、L、Win32StartupManager |
@@ -51,14 +51,14 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B-03 | Medium | `KeyMask.FromIndices` 依「最大 index」配置陣列且沒有上限 | Code | Open |  | 與 E-04 同根，一起修 |
-| E-03 | Medium | `settings.json` 內的 null / 超大數值讓啟動永久崩潰，且不留任何紀錄 | Code | Open |  |  |
-| E-04 | Medium | 未驗證的 zone `KeyIndices` 讓 `Rebuild()` 拋例外 → 每 2 秒無限重連，或 UI 一有變更就崩潰 | Code | Open |  | 與 B-03 同根；E-04 另含 `KeyIndices: null` |
-| E-05 | Medium | 設定寫入非原子、每個 slider tick 都在 UI 執行緒同步寫檔、失敗靜默，損毀後被預設值覆寫 | Code | Open |  |  |
-| B-08 | Low | 尺寸不變量（scratch 長度 = frame 長度 = `profile.LedCount`）只靠呼叫端「剛好」一致，沒有任何檢查 | Code | Open |  |  |
-| B-09 | Low | `MetricOverlayLayer` 對 cell index 與門檻陣列長度都沒有檢查，跟其他 layer 的防禦風格不一致（潛在問題，會掉進 B‑02） | Code | Open |  |  |
-| E-20 | Low | 列舉值的反序列化接受整數 | Code | Open |  |  |
-| E-26 | Nit | z‑band 在 zone 超過 1000 個時會重疊 | Code | Open |  |  |
+| B-03 | Medium | `KeyMask.FromIndices` 依「最大 index」配置陣列且沒有上限 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] 上限 `CoreConstants.MaxLedCount` |
+| E-03 | Medium | `settings.json` 內的 null / 超大數值讓啟動永久崩潰，且不留任何紀錄 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] 門檻不強制排序：不改使用者的值 |
+| E-04 | Medium | 未驗證的 zone `KeyIndices` 讓 `Rebuild()` 拋例外 → 每 2 秒無限重連，或 UI 一有變更就崩潰 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] 與 B-03 同根；`Rebuild` 失敗時保留原 layers |
+| E-05 | Medium | 設定寫入非原子、每個 slider tick 都在 UI 執行緒同步寫檔、失敗靜默，損毀後被預設值覆寫 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] 無法開啟的檔案不覆寫，該次執行不存檔 |
+| B-08 | Low | 尺寸不變量（scratch 長度 = frame 長度 = `profile.LedCount`）只靠呼叫端「剛好」一致，沒有任何檢查 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] |
+| B-09 | Low | `MetricOverlayLayer` 對 cell index 與門檻陣列長度都沒有檢查，跟其他 layer 的防禦風格不一致（潛在問題，會掉進 B‑02） | Code | Fixed |  | [G2-SETTINGS-2026-11-29] |
+| E-20 | Low | 列舉值的反序列化接受整數 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] |
+| E-26 | Nit | z‑band 在 zone 超過 1000 個時會重疊 | Code | Fixed |  | [G2-SETTINGS-2026-11-29] 限制 256 個 zone；改存 KeyId 的部分移到 X-05 |
 
 ## G3 — 日誌
 
@@ -153,6 +153,7 @@
 | A-16 | Nit | Scope II 專屬常數（`LedCount`、`PacketsPerFrame`）和 profile 推導值並存，兩個來源可能漂移 | Code | Open |  |  |
 | A-18 | Nit | 與 vendor 的時序不同 | Code+HW | Open |  |  |
 | X-03 | Low | 結束程式後鍵盤停在最後一幀：沒有送全黑或切回韌體效果 | Code+HW | Open |  | E-02 報告提到的設計缺口，未納入 G1 |
+| X-05 | Nit | zone 以 LED index 持久化，profile 的鍵表順序一變就對錯鍵；應改存 KeyId | Code | Open |  | 由 E-26 拆出，與 A-04 一起做 |
 
 ## G9 — GIF 匯入與 .kbanim
 
@@ -222,4 +223,4 @@
 | E-23 | Low | 規則 3 | Partial | Open |  |  |
 | E-24 | Nit | 在地化缺口 | Code | Open |  | 與 D-10 相關 |
 | E-25 | Nit | 以 `--minimized` 啟動時，視窗會先顯示再隱藏（閃一下） | Code | Open |  |  |
-| X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試（沒有 App / Windows 測試專案） | Code | Open |  | 需先做 E-13 的注入 |
+| X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試 | Code | Open |  | App 測試專案已建立（G2）；其餘需先做 E-13 的注入 |

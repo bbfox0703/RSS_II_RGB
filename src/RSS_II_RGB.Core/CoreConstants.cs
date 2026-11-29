@@ -11,6 +11,9 @@ public static class CoreConstants
     public const int MatrixRows = 6;
     public const int MatrixCols = 24;
 
+    // A key id is one byte, so no keyboard has more LEDs than this.
+    public const int MaxLedCount = 256;
+
     // ----- Direct HID protocol -----
     // Ported from vendor/openrgb AsusAuraTUFKeyboardController.cpp (UpdateLeds).
     public const int ReportLength = 65;     // 1 report-id byte + 64 payload

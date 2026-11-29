@@ -35,6 +35,12 @@ public sealed class RenderEngine
     public RenderEngine(IKeyboardDevice device, Compositor compositor, ILogSink log,
                         KeyboardProfile profile, int targetFps = CoreConstants.DefaultTargetFps)
     {
+        if (compositor.LedCount != profile.LedCount)
+        {
+            throw new ArgumentException(
+                $"The compositor has {compositor.LedCount} LEDs, the profile {profile.LedCount}.", nameof(compositor));
+        }
+
         _device = device;
         _compositor = compositor;
         _log = log;

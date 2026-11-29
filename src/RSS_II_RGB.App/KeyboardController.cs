@@ -275,7 +275,7 @@ internal sealed class KeyboardController : IAsyncDisposable
     }
 
     // Fixed z-order bands for the display priority stack (higher = more on top).
-    // Each band is far enough apart that per-item increments never collide.
+    // The zone bands are far enough apart for AppConstants.MaxZones zones.
     private const int ZBase = 0;           // Layer 0: main-UI base effect (every key)
     private const int ZBrightness = 250;   // Layer 0.5: base brightness (Multiply) — dims the base only
     private const int ZStarlight = 500;    // Layer 0.7: Starlight overlay — above base, below other overlays
@@ -294,6 +294,19 @@ internal sealed class KeyboardController : IAsyncDisposable
             return;
         }
 
+        try
+        {
+            engine.SetEffectLayers(BuildLayers());
+        }
+        catch (Exception ex)
+        {
+            // The engine keeps its current layers: a bad layer must not end the connection or the UI callback.
+            _log.Log(LogLevel.Error, "Could not build the effect layers.", ex);
+        }
+    }
+
+    private List<IEffectLayer> BuildLayers()
+    {
         var layers = new List<IEffectLayer>();
 
         // Layer 0 — base effect from the main UI, covering every key.
@@ -374,7 +387,7 @@ internal sealed class KeyboardController : IAsyncDisposable
                                               PercentThresholds, TempThresholds, zOrder: ZMetrics));
         }
 
-        engine.SetEffectLayers(layers);
+        return layers;
     }
 
     // Maps a base/zone effect choice to its layer(s), masked to the given keys.

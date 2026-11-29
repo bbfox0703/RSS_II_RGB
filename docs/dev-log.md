@@ -12,6 +12,27 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Settings validation and crash loops, audit group G2 [G2-SETTINGS-2026-11-29]
+
+- **Invalid values (E-03, E-04, E-20):** the settings are normalized on load (nulls, non-finite and out-of-range numbers,
+  colours, key indices, zone count) and a change is logged. An unknown enum value costs only itself. Thresholds are not
+  sorted: an unusual order is the user's.
+- **Saving (E-05):** a background writer, at most one write per 400 ms, through a temporary file moved over the old one,
+  flushed on exit. An unreadable file is set aside as `settings.json.corrupt-<time>`; one that cannot be opened is never
+  replaced, and that session does not save. Failures are logged.
+- **Layers (B-03, B-08, B-09, E-04, E-26):** a key mask ignores impossible indices; compositor, frame and profile sizes
+  are checked against each other; the metric overlay checks its cells and thresholds; a failed rebuild is logged and the
+  engine keeps its layers; a setup holds 256 zones.
+- **Tests:** a new App test project; 38 tests added, 115 of 115 pass.
+- **Verified:** twelve settings files on an isolated copy with a fake keyboard, before (JIT) and after (AOT). Before: six
+  crashed at every start, two reconnected every 2 s, and an unknown effect or a truncated file lost the zones. After: all
+  start and connect once, the unknown effect keeps the zones, and the truncated file is kept. The AOT build ran on the
+  real keyboard and left the real settings byte-identical.
+- **Not verified:** a power loss during a write, and a slider drag by hand.
+- **Left open:** X-05 (zones stored by LED index), split from E-26.
+
+-----
+
 ## 2026-11-29 (unreleased) — Shutdown and lifecycle, audit group G1 [G1-SHUTDOWN-2026-11-29]
 
 - **Session end (E-01):** closing the window is cancelled only when the user closes it. On Avalonia 12 a logoff arrives

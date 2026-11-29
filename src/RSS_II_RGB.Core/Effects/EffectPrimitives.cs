@@ -71,6 +71,7 @@ public readonly struct KeyMask
 
     public static KeyMask All => new(null);
 
+    /// <summary>An index no keyboard can have is ignored.</summary>
     public static KeyMask FromIndices(ReadOnlySpan<int> indices)
     {
         // Self-size to the highest index so the mask is device-independent: the
@@ -78,7 +79,7 @@ public readonly struct KeyMask
         int max = -1;
         foreach (int i in indices)
         {
-            if (i > max)
+            if (i > max && i < CoreConstants.MaxLedCount)
             {
                 max = i;
             }

@@ -1,11 +1,12 @@
 using System.Text.Json.Serialization;
+using RSS_II_RGB.Core;
 
 namespace RSS_II_RGB.App;
 
 /// <summary>Persisted app state — restored on launch so a setup survives restarts.</summary>
 internal sealed class AppSettings
 {
-    [JsonConverter(typeof(JsonStringEnumConverter<EffectChoice>))]
+    [JsonConverter(typeof(BaseEffectConverter))]
     public EffectChoice GlobalEffect { get; set; } = EffectChoice.Rainbow;
 
     public string GlobalColorHex { get; set; } = "00FF66";
@@ -23,7 +24,7 @@ internal sealed class AppSettings
     public double AudioSensitivity { get; set; } = 0.9;
 
     // Global audio overlay: spectrum vs three-region bars, and the per-region bars multipliers.
-    [JsonConverter(typeof(JsonStringEnumConverter<AudioLayoutChoice>))]
+    [JsonConverter(typeof(TolerantEnumConverter<AudioLayoutChoice>))]
     public AudioLayoutChoice AudioLayout { get; set; } = AudioLayoutChoice.Spectrum;
 
     public double AudioBarsBassMultiplier { get; set; } = 0.9;
@@ -35,7 +36,7 @@ internal sealed class AppSettings
     // System-metric overlay.
     public bool ShowMetrics { get; set; }
 
-    [JsonConverter(typeof(JsonStringEnumConverter<MetricLayoutChoice>))]
+    [JsonConverter(typeof(TolerantEnumConverter<MetricLayoutChoice>))]
     public MetricLayoutChoice MetricLayout { get; set; } = MetricLayoutChoice.FunctionRow;
 
     public double[] PercentThresholds { get; set; } = { 30, 60, 90 };
@@ -51,6 +52,78 @@ internal sealed class AppSettings
     public int[] GifCrop { get; set; } = Array.Empty<int>();
 
     public List<ZoneSetting> Zones { get; set; } = new();
+
+    /// <summary>
+    /// Replace every value the app cannot use: the file is user-writable, and the serializer assigns null to
+    /// non-nullable properties. The ranges are those of the controls in the main window. True when anything changed.
+    /// </summary>
+    public bool Normalize()
+    {
+        var defaults = new AppSettings();
+        bool changed = false;
+
+        GlobalColorHex = Fix(GlobalColorHex, IsColor(GlobalColorHex), defaults.GlobalColorHex, ref changed);
+        BrightnessPercent = Clamp(BrightnessPercent, 0, 100, defaults.BrightnessPercent, ref changed);
+        AudioSensitivity = Clamp(AudioSensitivity, 0.5, 4, defaults.AudioSensitivity, ref changed);
+        AudioBarsBassMultiplier = Clamp(AudioBarsBassMultiplier, 0.3, 3, defaults.AudioBarsBassMultiplier, ref changed);
+        AudioBarsMidMultiplier = Clamp(AudioBarsMidMultiplier, 0.3, 3, defaults.AudioBarsMidMultiplier, ref changed);
+        AudioBarsTrebleMultiplier = Clamp(AudioBarsTrebleMultiplier, 0.3, 3, defaults.AudioBarsTrebleMultiplier, ref changed);
+        PercentThresholds = Thresholds(PercentThresholds, 100, defaults.PercentThresholds, ref changed);
+        TempThresholds = Thresholds(TempThresholds, 120, defaults.TempThresholds, ref changed);
+        GifCrop = Fix(GifCrop, GifCrop is { Length: 0 or 4 }, defaults.GifCrop, ref changed);
+
+        var zones = new List<ZoneSetting>();
+        foreach (ZoneSetting? zone in Zones ?? new List<ZoneSetting>())
+        {
+            if (zone is null || zones.Count == AppConstants.MaxZones)
+            {
+                continue;
+            }
+            int[] keys = (zone.KeyIndices ?? Array.Empty<int>())
+                .Where(static i => i is >= 0 and < CoreConstants.MaxLedCount).Distinct().ToArray();
+            if (keys.Length == 0)
+            {
+                continue;
+            }
+            changed |= keys.Length != zone.KeyIndices!.Length;
+            zone.KeyIndices = keys;
+            zone.ColorHex = Fix(zone.ColorHex, IsColor(zone.ColorHex), "FFFFFF", ref changed);
+            zones.Add(zone);
+        }
+        changed |= Zones is null || zones.Count != Zones.Count;
+        Zones = zones;
+        return changed;
+    }
+
+    private static T Fix<T>(T value, bool valid, T fallback, ref bool changed)
+    {
+        changed |= !valid;
+        return valid ? value : fallback;
+    }
+
+    private static double Clamp(double value, double min, double max, double fallback, ref bool changed)
+    {
+        double result = double.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+        changed |= !result.Equals(value);
+        return result;
+    }
+
+    private static double[] Thresholds(double[]? values, double max, double[] fallback, ref bool changed)
+    {
+        if (values is not { Length: 3 })
+        {
+            changed = true;
+            return fallback;
+        }
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = Clamp(values[i], 0, max, fallback[i], ref changed);
+        }
+        return values;
+    }
+
+    private static bool IsColor(string? hex)
+        => hex?.Trim().TrimStart('#') is { Length: 6 } digits && digits.All(char.IsAsciiHexDigit);
 }
 
 /// <summary>Serializable form of a <see cref="Zone"/>.</summary>
@@ -58,12 +131,12 @@ internal sealed class ZoneSetting
 {
     public int[] KeyIndices { get; set; } = Array.Empty<int>();
 
-    [JsonConverter(typeof(JsonStringEnumConverter<EffectChoice>))]
+    [JsonConverter(typeof(ZoneEffectConverter))]
     public EffectChoice Effect { get; set; } = EffectChoice.Solid;
 
     public string ColorHex { get; set; } = "FFFFFF";
 
-    [JsonConverter(typeof(JsonStringEnumConverter<AudioZoneMode>))]
+    [JsonConverter(typeof(TolerantEnumConverter<AudioZoneMode>))]
     public AudioZoneMode AudioMode { get; set; } = AudioZoneMode.Spectrum;
 }
 

@@ -156,6 +156,7 @@ those pass — publishes a release zip automatically (see
 | `src/RSS_II_RGB.SensorsHost` | A separate **non‑AOT** helper that hosts the reflection‑heavy sensor/audio libraries (NAudio for audio; NVML/Win32 for metrics) and streams samples to the app over a named pipe. |
 | `src/RSS_II_RGB.GifBakeHost` | A separate **non‑AOT** helper that uses Magick.NET to decode/crop/downsample a GIF into a tiny `.kbanim` the app plays back. Keeps the native image library out of the AOT app. |
 | `tests/RSS_II_RGB.Core.Tests` | xUnit 3 unit tests for the pure logic. |
+| `tests/RSS_II_RGB.App.Tests` | xUnit v3 unit tests for the app logic (settings). |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design rationale.
 

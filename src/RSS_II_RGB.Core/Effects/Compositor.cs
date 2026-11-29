@@ -22,6 +22,8 @@ public sealed class Compositor
 
     public Compositor(int ledCount) => _scratch = new Rgb[ledCount];
 
+    public int LedCount => _scratch.Length;
+
     public IReadOnlyList<IEffectLayer> Layers => _layers;
 
     public void Add(IEffectLayer layer)
@@ -36,6 +38,12 @@ public sealed class Compositor
 
     public void Compose(LedFrame frame, in EffectContext ctx)
     {
+        if (frame.Length != _scratch.Length || ctx.Layout.LedCount != _scratch.Length)
+        {
+            throw new ArgumentException(
+                $"The compositor has {_scratch.Length} LEDs, the frame {frame.Length}, the layout {ctx.Layout.LedCount}.");
+        }
+
         if (_needsSort)
         {
             _layers.Sort(static (a, b) => a.ZOrder.CompareTo(b.ZOrder));

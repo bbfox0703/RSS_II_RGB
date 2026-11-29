@@ -12,6 +12,7 @@ public partial class App : Application
     private readonly ILogSink? _log;
     private KeyboardController? _controller;
     private SensorService? _sensorService;
+    private SettingsService? _settings;
     private TrayIconManager? _tray;
 
     /// <summary>For the visual designer, which starts no services.</summary>
@@ -31,9 +32,9 @@ public partial class App : Application
             var sensors = new SensorState();
             _sensorService = new SensorService(sensors, log);
             _controller = new KeyboardController(log, sensors);
-            var settings = new SettingsService();
+            _settings = new SettingsService(log);
             var startup = new Win32StartupManager(AppConstants.StartupRegistryValueName, AppConstants.StartMinimizedArg);
-            var viewModel = new MainViewModel(_controller, settings, startup);
+            var viewModel = new MainViewModel(_controller, _settings, startup);
 
             var mainWindow = new MainWindow { DataContext = viewModel };
             desktop.MainWindow = mainWindow;
@@ -61,6 +62,7 @@ public partial class App : Application
         _tray?.Dispose();
 
         Task cleanup = Task.Run(() => Task.WhenAll(
+            _settings?.DisposeAsync().AsTask() ?? Task.CompletedTask,
             _sensorService?.DisposeAsync().AsTask() ?? Task.CompletedTask,
             _controller?.DisposeAsync().AsTask() ?? Task.CompletedTask));
         try

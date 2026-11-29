@@ -19,6 +19,10 @@
     <ApplicationIcon>Assets\Mainicon.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="RSS_II_RGB.App.Tests" />
+  </ItemGroup>
+
   <!-- App assets (window icon etc.) embedded as Avalonia resources. -->
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

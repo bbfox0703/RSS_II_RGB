@@ -35,9 +35,9 @@ internal static class ZoneMapping
         AudioMode = zone.AudioMode,
     };
 
-    public static Rgb ParseRgb(string hex)
+    public static Rgb ParseRgb(string? hex)
     {
-        hex = hex.Trim().TrimStart('#');
+        hex = (hex ?? "").Trim().TrimStart('#');
         if (hex.Length == 6 && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgb))
         {
             return new Rgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);

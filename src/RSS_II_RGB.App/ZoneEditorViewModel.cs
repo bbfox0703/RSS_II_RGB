@@ -107,7 +107,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject
                 selected.Add(k.Index);
             }
         }
-        if (selected.Count == 0)
+        if (selected.Count == 0 || _zones.Count >= AppConstants.MaxZones)
         {
             return;
         }

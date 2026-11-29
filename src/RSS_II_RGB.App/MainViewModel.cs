@@ -401,9 +401,9 @@ internal sealed partial class MainViewModel : ObservableObject
         _settings.Save();
     }
 
-    private static bool TryParseColor(string s, out Color color)
+    private static bool TryParseColor(string? s, out Color color)
     {
-        s = s.Trim().TrimStart('#');
+        s = (s ?? "").Trim().TrimStart('#');
         if (s.Length == 6 && uint.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgb))
         {
             color = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
