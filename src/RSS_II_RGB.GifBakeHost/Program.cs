@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ImageMagick;
+using ImageMagick.Configuration;
 using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Animation;
 using RSS_II_RGB.Core.Ipc;
@@ -7,161 +8,176 @@ using RSS_II_RGB.Core.Rendering;
 
 namespace RSS_II_RGB.GifBakeHost;
 
-// Non-AOT helper: one-shot GIF -> .kbanim bake. Reads a GifBakeRequest JSON file,
-// decodes/crops/downsamples with Magick.NET, writes the baked frames, and prints a
-// GifBakeResult JSON line to stdout. Magick.NET stays OUT of the AOT main app.
+// One-shot non-AOT helper for GIF imports. Reads a GifBakeRequest as JSON from standard input, does it, and writes a
+// GifBakeResult as one JSON line to standard output. The GIF is untrusted: the image library may read the GIF format
+// and write PNG and nothing else, within the limits below; the app limits the time.
 internal static class Program
 {
-    private static int Main(string[] args)
+    private const ulong MaxMemory = 2UL * 1024 * 1024 * 1024; // all frames are held at once
+    private const ulong MaxFrames = 10_000;
+
+    private const string Policy = """
+        <policymap>
+          <policy domain="delegate" rights="none" pattern="*"/>
+          <policy domain="filter" rights="none" pattern="*"/>
+          <policy domain="path" rights="none" pattern="@*"/>
+          <policy domain="coder" rights="none" pattern="*"/>
+          <policy domain="coder" rights="read" pattern="GIF"/>
+          <policy domain="coder" rights="write" pattern="PNG"/>
+        </policymap>
+        """;
+
+    private static async Task<int> Main()
     {
+        GifBakeResult result;
         try
         {
-            // Preview mode: extract the first frame as a PNG the Avalonia crop window
-            // can always load (fallback if Avalonia can't decode the GIF directly).
-            if (args.Length >= 3 && args[0] == "--preview")
-            {
-                return WritePreview(args[1], args[2]);
-            }
-            if (args.Length < 1)
-            {
-                return Fail("Usage: GifBakeHost <request.json> | --preview <gif> <png>");
-            }
-            return Bake(args[0]);
+            string json = await Console.In.ReadToEndAsync();
+            GifBakeRequest request = JsonSerializer.Deserialize(json, GifBakeJsonContext.Default.GifBakeRequest)
+                ?? throw new InvalidDataException("There is no request.");
+            result = Run(request);
+        }
+        catch (MagickException ex) when (ex is MagickResourceLimitErrorException or MagickCacheErrorException)
+        {
+            result = Failure(GifError.TooLarge, ex);
+        }
+        catch (MagickException ex)
+        {
+            result = Failure(GifError.Damaged, ex);
         }
         catch (Exception ex)
         {
-            return Fail(ex.Message);
+            result = Failure(GifError.Failed, ex);
+        }
+        Console.Out.WriteLine(JsonSerializer.Serialize(result, GifBakeJsonContext.Default.GifBakeResult));
+        return result.Error == GifError.None ? 0 : 1;
+    }
+
+    private static GifBakeResult Failure(GifError error, Exception ex) => new() { Error = error, Message = $"{ex.GetType().Name}: {ex.Message}" };
+
+    private static GifBakeResult Run(GifBakeRequest request)
+    {
+        if (request.Task == GifTask.Bake && (request.Cols is < 1 or > byte.MaxValue || request.Rows is < 1 or > byte.MaxValue))
+        {
+            throw new InvalidDataException($"The grid is {request.Cols}x{request.Rows}.");
+        }
+
+        var header = new byte[GifGeometry.HeaderSize];
+        int read;
+        using (FileStream file = File.OpenRead(request.SourceGifPath))
+        {
+            read = file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        }
+        if (!GifGeometry.TryReadHeader(header.AsSpan(0, read), out int width, out int height))
+        {
+            return new GifBakeResult { Error = GifError.NotAGif };
+        }
+        if (width > CoreConstants.MaxGifSide || height > CoreConstants.MaxGifSide)
+        {
+            return new GifBakeResult { Error = GifError.TooLarge, Message = $"{width}x{height}" };
+        }
+
+        IConfigurationFiles files = ConfigurationFiles.Default;
+        files.Policy.Data = Policy;
+        MagickNET.Initialize(files);
+        ResourceLimits.Width = CoreConstants.MaxGifSide;
+        ResourceLimits.Height = CoreConstants.MaxGifSide;
+        ResourceLimits.Memory = MaxMemory;
+        ResourceLimits.Disk = 0;
+        ResourceLimits.ListLength = MaxFrames;
+
+        return request.Task == GifTask.Preview ? Preview(request) : Bake(request);
+    }
+
+    // Coalesced: each frame becomes a full canvas.
+    private static MagickImageCollection Read(GifBakeRequest request, uint? frames = null)
+    {
+        var settings = new MagickReadSettings { Format = MagickFormat.Gif };
+        if (frames is not null)
+        {
+            settings.FrameIndex = 0;
+            settings.FrameCount = frames;
+        }
+        var collection = new MagickImageCollection();
+        try
+        {
+            collection.Read(request.SourceGifPath, settings);
+            collection.Coalesce();
+            if (collection.Count == 0)
+            {
+                throw new InvalidDataException("The GIF contains no frames.");
+            }
+            return collection;
+        }
+        catch
+        {
+            collection.Dispose();
+            throw;
         }
     }
 
-    private static int Bake(string requestPath)
+    private static GifBakeResult Preview(GifBakeRequest request)
     {
-        string json = File.ReadAllText(requestPath);
-        GifBakeRequest? req = JsonSerializer.Deserialize(json, GifBakeJsonContext.Default.GifBakeRequest);
-        if (req is null)
+        using MagickImageCollection collection = Read(request, frames: 1);
+        IMagickImage<byte> image = collection[0];
+        uint width = image.Width, height = image.Height;
+        image.ResetPage();
+        if (Math.Max(width, height) > CoreConstants.GifPreviewSide)
         {
-            return Fail("Could not parse the bake request.");
+            image.Resize(CoreConstants.GifPreviewSide, CoreConstants.GifPreviewSide);
         }
+        image.Format = MagickFormat.Png;
+        WriteNew(request.OutputPath, image.ToByteArray(MagickFormat.Png));
+        return new GifBakeResult { Width = (int)width, Height = (int)height };
+    }
 
-        int cols = req.Cols > 0 ? req.Cols : CoreConstants.MatrixCols;
-        int rows = req.Rows > 0 ? req.Rows : CoreConstants.MatrixRows;
-
-        byte[]? gammaLut = BuildGammaLut(req.Gamma);
-
-        using var collection = new MagickImageCollection(req.SourceGifPath);
-        collection.Coalesce(); // each frame becomes a full, absolute canvas
+    private static GifBakeResult Bake(GifBakeRequest request)
+    {
+        using MagickImageCollection collection = Read(request);
+        int width = (int)collection[0].Width, height = (int)collection[0].Height;
 
         var frames = new List<KbAnim.Frame>(collection.Count);
-        int totalMs = 0;
-
         foreach (IMagickImage<byte> image in collection)
         {
-            image.Crop(ClampCrop(req, image));
-            image.ResetPage();
-            image.FilterType = FilterType.Triangle;
-            image.Resize(new MagickGeometry((uint)cols, (uint)rows) { IgnoreAspectRatio = true });
-
-            // Flatten any GIF transparency onto black so unlit areas read as "off".
-            image.BackgroundColor = MagickColors.Black;
-            image.Alpha(AlphaOption.Remove);
-
-            var pixels = new Rgb[cols * rows];
-            using (IPixelCollection<byte> px = image.GetPixels())
-            {
-                for (int y = 0; y < rows; y++)
-                {
-                    for (int x = 0; x < cols; x++)
-                    {
-                        IMagickColor<byte>? c = px.GetPixel(x, y).ToColor();
-                        byte r = c?.R ?? 0;
-                        byte g = c?.G ?? 0;
-                        byte b = c?.B ?? 0;
-                        if (gammaLut is not null)
-                        {
-                            r = gammaLut[r];
-                            g = gammaLut[g];
-                            b = gammaLut[b];
-                        }
-                        pixels[y * cols + x] = new Rgb(r, g, b);
-                    }
-                }
-            }
-
-            int ms = DelayMs(image);
-            totalMs += ms;
-            frames.Add(new KbAnim.Frame((ushort)Math.Clamp(ms, 1, ushort.MaxValue), pixels));
+            frames.Add(BakeFrame(request, image));
+            image.Dispose(); // the canvas is not needed any more, and there can be many
         }
+        WriteNew(request.OutputPath, new KbAnim(request.Cols, request.Rows, frames).ToBytes());
+        return new GifBakeResult { Width = width, Height = height };
+    }
 
-        if (frames.Count == 0)
+    private static KbAnim.Frame BakeFrame(GifBakeRequest request, IMagickImage<byte> image)
+    {
+        long delayMs = image.AnimationTicksPerSecond > 0
+            ? (long)Math.Round(image.AnimationDelay * 1000.0 / image.AnimationTicksPerSecond)
+            : image.AnimationDelay * 10L;
+
+        (int x, int y, int w, int h) = GifGeometry.FitCrop(request.CropX, request.CropY, request.CropWidth,
+            (int)image.Width, (int)image.Height, request.Cols, request.Rows);
+        image.Crop(new MagickGeometry(x, y, (uint)w, (uint)h));
+        image.ResetPage();
+        image.FilterType = FilterType.Triangle;
+        image.Resize(new MagickGeometry((uint)request.Cols, (uint)request.Rows) { IgnoreAspectRatio = true });
+
+        // Flatten any GIF transparency onto black so unlit areas read as "off".
+        image.BackgroundColor = MagickColors.Black;
+        image.Alpha(AlphaAction.Remove);
+
+        var pixels = new Rgb[request.Cols * request.Rows];
+        using IPixelCollection<byte> source = image.GetPixels();
+        for (int i = 0; i < pixels.Length; i++)
         {
-            return Fail("The GIF contained no frames.");
+            IMagickColor<byte>? c = source.GetPixel(i % request.Cols, i / request.Cols).ToColor();
+            pixels[i] = c is null ? Rgb.Black : new Rgb(c.R, c.G, c.B);
         }
-
-        var anim = new KbAnim(cols, rows, frames);
-        anim.Save(req.OutputPath);
-
-        return Ok(new GifBakeResult { Success = true, FrameCount = frames.Count, DurationMs = totalMs });
+        return new KbAnim.Frame(GifGeometry.FrameDelayMs(delayMs), pixels);
     }
 
-    private static int WritePreview(string gifPath, string pngPath)
+    // Never over an existing file: the app moves a finished one into place.
+    private static void WriteNew(string path, byte[] bytes)
     {
-        using var collection = new MagickImageCollection(gifPath);
-        collection.Coalesce();
-        if (collection.Count == 0)
-        {
-            return Fail("The GIF contained no frames.");
-        }
-        collection[0].Write(pngPath, MagickFormat.Png);
-        return Ok(new GifBakeResult { Success = true, FrameCount = collection.Count });
-    }
-
-    /// <summary>Clamp the requested crop rectangle to the image so a stale rect can't throw.</summary>
-    private static MagickGeometry ClampCrop(GifBakeRequest req, IMagickImage<byte> image)
-    {
-        int iw = (int)image.Width;
-        int ih = (int)image.Height;
-        int x = Math.Clamp(req.CropX, 0, Math.Max(0, iw - 1));
-        int y = Math.Clamp(req.CropY, 0, Math.Max(0, ih - 1));
-        int w = Math.Clamp(req.CropWidth <= 0 ? iw : req.CropWidth, 1, iw - x);
-        int h = Math.Clamp(req.CropHeight <= 0 ? ih : req.CropHeight, 1, ih - y);
-        return new MagickGeometry(x, y, (uint)w, (uint)h);
-    }
-
-    /// <summary>One frame's display time in milliseconds.</summary>
-    private static int DelayMs(IMagickImage<byte> image)
-    {
-        int ticks = image.AnimationTicksPerSecond;
-        uint delay = image.AnimationDelay;
-        int ms = ticks > 0
-            ? (int)Math.Round(delay * 1000.0 / ticks)
-            : (int)(delay * 10); // assume centiseconds (the GIF default of 100 ticks/sec)
-        return ms <= 0 ? 100 : ms; // 0-delay frames render at the conventional ~100 ms
-    }
-
-    private static byte[]? BuildGammaLut(double gamma)
-    {
-        if (Math.Abs(gamma - 1.0) < 0.001 || gamma <= 0)
-        {
-            return null;
-        }
-        var lut = new byte[256];
-        for (int i = 0; i < 256; i++)
-        {
-            lut[i] = (byte)Math.Clamp(Math.Round(255.0 * Math.Pow(i / 255.0, gamma)), 0, 255);
-        }
-        return lut;
-    }
-
-    private static int Ok(GifBakeResult result)
-    {
-        Console.Out.WriteLine(JsonSerializer.Serialize(result, GifBakeJsonContext.Default.GifBakeResult));
-        return 0;
-    }
-
-    private static int Fail(string error)
-    {
-        var result = new GifBakeResult { Success = false, Error = error };
-        Console.Out.WriteLine(JsonSerializer.Serialize(result, GifBakeJsonContext.Default.GifBakeResult));
-        return 1;
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Write(bytes);
+        file.Flush(flushToDisk: true);
     }
 }

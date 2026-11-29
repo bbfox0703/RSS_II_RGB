@@ -17,7 +17,17 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\RSS_II_RGB.App\RSS_II_RGB.App.csproj" />
+    <!-- Not linked: its program is run, from where the app has it. -->
+    <ProjectReference Include="..\..\src\RSS_II_RGB.GifBakeHost\RSS_II_RGB.GifBakeHost.csproj"
+                      ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
+
+  <Target Name="CopyGifBakeHost" AfterTargets="Build">
+    <ItemGroup>
+      <_GifBakeHostFiles Include="..\..\src\RSS_II_RGB.GifBakeHost\bin\$(Configuration)\net10.0-windows\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_GifBakeHostFiles)" DestinationFolder="$(OutDir)gifbakehost\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <ItemGroup>
     <Using Include="Xunit" />

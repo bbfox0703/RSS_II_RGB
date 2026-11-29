@@ -3,13 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
-using RSS_II_RGB.Core;
+using RSS_II_RGB.Core.Animation;
 
 namespace RSS_II_RGB.App;
 
 /// <summary>
 /// Lets the user pick the rectangle of a GIF to show on the keyboard. The selection
-/// box is locked to the keyboard's grid aspect (24:6 = 4:1) so the baked animation
+/// box is locked to the keyboard's grid aspect so the baked animation
 /// is never distorted. After drawing, the box can be moved (drag its body) or
 /// resized (drag a corner). The image sits inside a padded surface, so a drag can
 /// start outside the picture to reach the very edges. Returns the chosen rectangle
@@ -18,9 +18,9 @@ namespace RSS_II_RGB.App;
 /// </summary>
 public partial class GifCropWindow : Window
 {
-    // Grid aspect: width / height. 24 columns over 6 rows.
-    private const double AspectW = CoreConstants.MatrixCols;
-    private const double AspectH = CoreConstants.MatrixRows;
+    // Grid aspect: width / height.
+    private int _cols = 1;
+    private int _rows = 1;
     private const double Pad = 36;        // padding so a drag can start outside the image
     private const double HandleSize = 10;
     private const double HandleHit = 16;  // grab radius around a corner
@@ -46,8 +46,10 @@ public partial class GifCropWindow : Window
 
     public GifCropWindow() => InitializeComponent();
 
-    public GifCropWindow(Bitmap image, PixelSize sourceSize, PixelRect? initialCrop) : this()
+    public GifCropWindow(Bitmap image, PixelSize sourceSize, int cols, int rows, PixelRect? initialCrop) : this()
     {
+        _cols = cols;
+        _rows = rows;
         _srcWidth = Math.Max(1, sourceSize.Width);
         _srcHeight = Math.Max(1, sourceSize.Height);
 
@@ -75,23 +77,20 @@ public partial class GifCropWindow : Window
         r.Width > 0 && r.Height > 0 &&
         r.X >= 0 && r.Y >= 0 && r.X + r.Width <= _srcWidth && r.Y + r.Height <= _srcHeight;
 
-    // Largest 4:1 rectangle that fits the source, centred.
     private PixelRect DefaultCrop()
     {
-        int w = _srcWidth;
-        int h = (int)Math.Round(_srcWidth * AspectH / AspectW);
-        if (h > _srcHeight)
-        {
-            h = _srcHeight;
-            w = (int)Math.Round(_srcHeight * AspectW / AspectH);
-        }
-        return new PixelRect((_srcWidth - w) / 2, (_srcHeight - h) / 2, w, h);
+        (int x, int y, int w, int h) = GifGeometry.DefaultCrop(_srcWidth, _srcHeight, _cols, _rows);
+        return new PixelRect(x, y, w, h);
     }
 
     // ----- Pointer interaction -----
 
     private void OnSurfacePointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (!e.GetCurrentPoint(CropSurface).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
         Point p = ToImage(e);
         int corner = CornerAt(p);
         if (corner >= 0)
@@ -145,7 +144,9 @@ public partial class GifCropWindow : Window
         }
     }
 
-    // Build a 4:1 rectangle from a fixed anchor corner toward the cursor, clamped
+    private void OnSurfacePointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _mode = Mode.None;
+
+    // Build a rectangle of the grid's aspect from a fixed anchor corner toward the cursor, clamped
     // inside the image so the aspect ratio is always preserved. Null if too small.
     private (double X, double Y, double W, double H)? BuildFromAnchor(Point anchor, Point cur)
     {
@@ -156,11 +157,11 @@ public partial class GifCropWindow : Window
         double maxH = dy >= 0 ? _dispHeight - anchor.Y : anchor.Y;
 
         double w = Math.Min(Math.Abs(dx), maxW);
-        double h = w * AspectH / AspectW;
+        double h = w * _rows / _cols;
         if (h > maxH)
         {
             h = maxH;
-            w = h * AspectW / AspectH;
+            w = h * _cols / _rows;
         }
         if (w < MinBox)
         {
@@ -248,16 +249,8 @@ public partial class GifCropWindow : Window
 
     private void OnOk(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        int x = (int)Math.Round(_cropX / _scale);
-        int y = (int)Math.Round(_cropY / _scale);
-        int w = (int)Math.Round(_cropW / _scale);
-        int h = (int)Math.Round(_cropH / _scale);
-
-        x = Math.Clamp(x, 0, _srcWidth - 1);
-        y = Math.Clamp(y, 0, _srcHeight - 1);
-        w = Math.Clamp(w, 1, _srcWidth - x);
-        h = Math.Clamp(h, 1, _srcHeight - y);
-
+        (int x, int y, int w, int h) = GifGeometry.FitCrop(
+            _cropX / _scale, _cropY / _scale, _cropW / _scale, _srcWidth, _srcHeight, _cols, _rows);
         Close(new PixelRect(x, y, w, h));
     }
 

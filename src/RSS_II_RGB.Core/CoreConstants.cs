@@ -44,6 +44,11 @@ public static class CoreConstants
     // key-downs means the key-up between them was lost.
     public const long MaxKeyRepeatGapMs = 1100;
 
+    // ----- GIF import -----
+    public const int MaxGifSide = 4096;                 // of the canvas, pixels
+    public const int GifPreviewSide = 1024;             // of the preview handed to the app
+    public const long MaxAnimBytes = 64 * 1024 * 1024;  // of a .kbanim the app loads
+
     // ----- Logging -----
     // One folder under Logs\ per process.
     public const string LogComponentApp = "App";

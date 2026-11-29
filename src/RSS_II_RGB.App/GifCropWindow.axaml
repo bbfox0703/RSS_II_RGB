@@ -15,7 +15,8 @@
             <Canvas x:Name="CropSurface" Background="#22000000"
                     PointerPressed="OnSurfacePointerPressed"
                     PointerMoved="OnSurfacePointerMoved"
-                    PointerReleased="OnSurfacePointerReleased">
+                    PointerReleased="OnSurfacePointerReleased"
+                    PointerCaptureLost="OnSurfacePointerCaptureLost">
                 <Image x:Name="PreviewImage" Stretch="Fill"/>
                 <Rectangle x:Name="CropRect" IsHitTestVisible="False"
                            Fill="#3300AAFF" Stroke="#FF00AAFF" StrokeThickness="2"/>

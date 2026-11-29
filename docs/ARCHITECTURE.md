@@ -162,24 +162,25 @@ SensorsHost (non-AOT)  --named pipe-->  App (AOT)  -->  SensorState  -->  effect
 
 Playing a GIF on the keys reuses the same "keep the heavy library out of the AOT
 app" trick, but as a **one‑shot** bake rather than a stream. `GifBakeHost` is a
-second non‑AOT console helper that uses **Magick.NET** to decode a GIF, crop it to
-a user‑chosen rectangle, and downsample every frame to the keyboard grid
-(`MatrixCols`×`MatrixRows` = 24×6). It writes a tiny dependency‑free binary,
-`.kbanim` (`Core/Animation/KbAnim`: magic, grid, then per‑frame delay + RGB cells —
-~432 bytes/frame), then exits.
+second non‑AOT console helper that uses **Magick.NET**. It takes a `GifBakeRequest` as
+JSON on its standard input and answers with a `GifBakeResult`: a **preview** (the first
+frame as a PNG, for the crop window) or a **bake** (every frame cropped and downsampled
+to the profile's grid, as a `.kbanim`).
 
-The crop UI (`App/GifCropWindow`) is an Avalonia window that shows the GIF's first
-frame with a selection box locked to the grid's 4:1 aspect, so the result is never
-distorted. `App/GifImportService` drives the flow (file pick → crop → launch the
-helper with a `GifBakeRequest` JSON, read back a `GifBakeResult`) and saves the
-`.kbanim` under `%LOCALAPPDATA%\RSS_II_RGB\anims\`. At runtime `Core/Effects/Layers/
-GifLayer` loads the baked frames once and, each tick, picks the frame for the
-elapsed time (looping) and maps each grid cell to an LED by its `(Row, Col)` —
-so the AOT app plays the animation with **no image library linked at all**.
+The GIF is untrusted. The app never decodes it; the helper checks the signature and the
+size first, lets the library read GIF and write PNG and nothing else, and limits its
+memory. `IHelperRunner` limits its time and ends it with the app.
+
+`App/GifCropWindow` is an Avalonia window with a selection box locked to the grid's
+aspect (`Core/Animation/GifGeometry` has the pixel arithmetic). `MainViewModel` drives
+the flow, `App/GifImporter` the two helper runs. A bake goes to a temporary file, which
+replaces `%LOCALAPPDATA%\RSS_II_RGB\anims\current.kbanim` once it has been read back.
+`Core/Effects/Layers/GifLayer` plays it from its first frame, looping, and maps each grid
+cell to an LED by its `(Row, Col)`.
 
 ```
 GifBakeHost (non-AOT)  --.kbanim file-->  App (AOT)  -->  GifLayer  -->  frame
-   Magick.NET: decode/crop/resize          KbAnim.Load (pure bytes)
+   Magick.NET: decode/crop/resize          KbAnim (pure bytes)
 ```
 
 ## Persistence

@@ -29,7 +29,7 @@
 | G6 | 音訊擷取 | 10 | Medium | AudioProvider |
 | G7 | 鍵盤 hook 與 scan code | 7 | Medium | Win32KeyboardHook、ScancodeResolver |
 | G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
-| G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImportService、GifCropWindow、GifBakeHost、KbAnim |
+| G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImporter、GifCropWindow、GifBakeHost、KbAnim |
 | G10 | 建置、發佈與 CI | 22 | Medium | release.yml、csproj、build.ps1 |
 | G11 | App UI 與平台服務其餘項 | 11 | High | Program、TrayIconManager、L、Win32StartupManager |
 
@@ -159,29 +159,29 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| D-01 | Medium | 匯入流程的未處理例外會經由 `async void` 讓常駐程式崩潰 | Code | Open |  |  |
-| D-02 | Medium | Helper 用內容偵測格式讀取任意檔案，可能啟用 GIF 以外的 ImageMagick coder | Code | Open |  |  |
-| D-03 | Medium | Helper 沒有逾時、資源上限與取消機制，主程式結束後也不會被清掉 | Code | Open |  |  |
-| D-04 | Medium | 主程式在 UI 執行緒內用 Skia 解碼使用者 GIF，違反文件宣稱的設計不變量 | Code | Open |  |  |
-| X-01 | Medium | Magick.NET 14.14.0 有已知弱點（NuGetAudit：NU1901 Low、NU1902 Moderate，共 60 個 build warning） | Code | Open |  | 審查後新發現 |
-| D-05 | Low | 匯入可重入 | Code | Open |  |  |
-| D-06 | Low | `.kbanim` 原地覆寫且非原子 | Code | Open |  |  |
-| D-07 | Low | `Save` 靜默截斷 `cols`/`rows`（byte）與 frame 數（ushort），`Load` 也不檢查尾端資料 | Code | Open |  |  |
-| D-08 | Low | 同步檔案 I/O 與影像解碼跑在 UI 執行緒（規則 3） | Partial | Open |  |  |
-| D-10 | Low | 錯誤訊息未本地化（規則 1） | Code | Open |  | 與 E-24 相關 |
-| D-11 | Low | Magic strings 散落各處，`--preview` 跨程序合約字串沒有集中（規則 7） | Partial | Open |  |  |
-| D-12 | Low | 裁切座標四個值各自捨入，4:1 比例會漂移 | Code | Open |  |  |
-| D-13 | Low | Grid 尺寸寫死為 `CoreConstants`，沒有跟連線中的 `KeyboardProfile` 對應（§8 合約） | Code | Open |  |  |
-| D-14 | Low | 忽略 helper 的 exit code | Code | Open |  |  |
-| E-10 | Low | GIF 匯入沒有重入防護 | Code | Open |  | 與 D-01、D-05 重複 |
-| D-15 | Nit | `TotalDurationMs` / `totalMs` 為 `int` 累加，可能溢位 | Code | Open |  | `KbAnim` 已改 long（B-14）；剩 GifBakeHost 的 `totalMs` |
-| D-16 | Nit | `Load` 遇到截斷檔時拋 `EndOfStreamException`，與文件宣稱的 `InvalidDataException` 不一致 | Code | Open |  |  |
-| D-17 | Nit | `LocateHelper` dev fallback 使用 `string.Replace`，會取代路徑中所有符合的片段 | Code | Open |  | 與 C-22、F-19 同類 |
-| D-18 | Nit | Request 經由 `%TEMP%` JSON 傳遞，helper 完全信任 `OutputPath` | Partial | Open |  |  |
-| D-19 | Nit | 裁切拖曳沒有處理 `PointerCaptureLost`，也不檢查滑鼠按鍵 | Code | Open |  |  |
-| D-20 | Nit | 狀態列顯示的 frame 數來自 helper 回報，不是實際載入的數量 | Code | Open |  |  |
-| D-21 | Nit | `DelayMs` 保留 0–10 ms 的延遲，與瀏覽器慣例（≤10 ms 視為 100 ms）不同 | Code | Open |  |  |
-| D-22 | Nit | 其他 | Partial | Open |  |  |
+| D-01 | Medium | 匯入流程的未處理例外會經由 `async void` 讓常駐程式崩潰 | Code | Fixed |  | [G9-GIF-2026-11-29] 與 E-10 一起修 |
+| D-02 | Medium | Helper 用內容偵測格式讀取任意檔案，可能啟用 GIF 以外的 ImageMagick coder | Code | Fixed |  | [G9-GIF-2026-11-29] 改名的 PNG、SVG 修正前可解碼，現在拒絕 |
+| D-03 | Medium | Helper 沒有逾時、資源上限與取消機制，主程式結束後也不會被清掉 | Code | Fixed |  | [G9-GIF-2026-11-29] 60 秒上限、可取消、Job Object、2 GB 上限 |
+| D-04 | Medium | 主程式在 UI 執行緒內用 Skia 解碼使用者 GIF，違反文件宣稱的設計不變量 | Code | Fixed |  | [G9-GIF-2026-11-29] 維護者選擇保留 helper；預覽一律由 helper 產生 |
+| X-01 | Medium | Magick.NET 14.14.0 有已知弱點（NuGetAudit：NU1901 Low、NU1902 Moderate，共 60 個 build warning） | Code | Fixed |  | [G9-GIF-2026-11-29] Magick.NET 15.1.1；NuGetAudit 警告歸零 |
+| D-05 | Low | 匯入可重入 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-06 | Low | `.kbanim` 原地覆寫且非原子 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-07 | Low | `Save` 靜默截斷 `cols`/`rows`（byte）與 frame 數（ushort），`Load` 也不檢查尾端資料 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-08 | Low | 同步檔案 I/O 與影像解碼跑在 UI 執行緒（規則 3） | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-10 | Low | 錯誤訊息未本地化（規則 1） | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-11 | Low | Magic strings 散落各處，`--preview` 跨程序合約字串沒有集中（規則 7） | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-12 | Low | 裁切座標四個值各自捨入，4:1 比例會漂移 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-13 | Low | Grid 尺寸寫死為 `CoreConstants`，沒有跟連線中的 `KeyboardProfile` 對應（§8 合約） | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-14 | Low | 忽略 helper 的 exit code | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| E-10 | Low | GIF 匯入沒有重入防護 | Code | Fixed |  | [G9-GIF-2026-11-29] 與 D-01、D-05 一起修 |
+| D-15 | Nit | `TotalDurationMs` / `totalMs` 為 `int` 累加，可能溢位 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-16 | Nit | `Load` 遇到截斷檔時拋 `EndOfStreamException`，與文件宣稱的 `InvalidDataException` 不一致 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-17 | Nit | `LocateHelper` dev fallback 使用 `string.Replace`，會取代路徑中所有符合的片段 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-18 | Nit | Request 經由 `%TEMP%` JSON 傳遞，helper 完全信任 `OutputPath` | Code | Fixed |  | [G9-GIF-2026-11-29] 改用 stdin；輸出只建新檔 |
+| D-19 | Nit | 裁切拖曳沒有處理 `PointerCaptureLost`，也不檢查滑鼠按鍵 | Code | Fixed |  | [G9-GIF-2026-11-29] 使用者實機拖曳確認（2026-11-29） |
+| D-20 | Nit | 狀態列顯示的 frame 數來自 helper 回報，不是實際載入的數量 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-21 | Nit | `DelayMs` 保留 0–10 ms 的延遲，與瀏覽器慣例（≤10 ms 視為 100 ms）不同 | Code | Fixed |  | [G9-GIF-2026-11-29] |
+| D-22 | Nit | 其他 | Code | Fixed |  | [G9-GIF-2026-11-29] 含首幀起播、`Pixels` 唯讀、版本策略註解 |
 
 ## G10 — 建置、發佈與 CI
 
@@ -189,7 +189,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | Medium | Workflow 層級 `contents: write`，`build-test` 也拿到寫入 token（還被 checkout 持久化進 `.git/config`） | Code | Open |  |  |
 | F-02 | Medium | Actions 以可變 tag 釘選，包含持有寫入權限的第三方 `softprops/action-gh-release` | Code | Open |  |  |
-| F-03 | Medium | 發佈包帶了 Magick.NET 8 個平台的原生庫，約 212 MB 是無用的 | Code | Open |  | 本機量測 runtimes：非 win-x64 共約 206 MB |
+| F-03 | Medium | 發佈包帶了 Magick.NET 8 個平台的原生庫，約 212 MB 是無用的 | Code | Fixed |  | [G9-GIF-2026-11-29] 隨 X-01 一併修好：`dist` 約 270 → 69 MB |
 | F-04 | Medium | AOT／trim 警告沒有任何把關 | Code | Open |  |  |
 | F-05 | Medium | App 自己的 restore 不涵蓋 helper | Code | Open |  |  |
 | F-06 | Medium | Helper 複製 glob 寫死子專案輸出路徑 | Code | Open |  |  |

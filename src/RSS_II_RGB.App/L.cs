@@ -51,6 +51,23 @@ internal static class L
         S(" — baked to the keyboard; the original GIF is no longer needed.",
           "（已烘焙到鍵盤；原始 GIF 已不再需要）");
     public static string GifImportFailedFormat => S("GIF import failed: {0}", "GIF 匯入失敗：{0}");
+    public static string GifCancelButton => S("Cancel import", "取消匯入");
+    public static string GifCancelled => S("GIF import cancelled.", "已取消匯入 GIF。");
+    public static string GifUnreadable =>
+        S("The imported GIF can no longer be read. Please import it again.", "先前匯入的 GIF 已無法讀取，請重新匯入。");
+
+    public static string GifFailureText(GifFailure failure) => failure switch
+    {
+        GifFailure.NoLocalPath => S("the file is not on this computer.", "檔案不在這台電腦上。"),
+        GifFailure.NotAGif => S("the file is not a GIF.", "這個檔案不是 GIF。"),
+        GifFailure.TooLarge => S("the GIF is too large.", "GIF 太大。"),
+        GifFailure.Damaged => S("the GIF is damaged.", "GIF 已損毀。"),
+        GifFailure.TimedOut => S("it took too long.", "處理時間過長。"),
+        GifFailure.HelperMissing => S("GifBakeHost is missing.", "找不到 GifBakeHost。"),
+        GifFailure.RuntimeMissing => S("the .NET 10 Runtime is not installed.", "尚未安裝 .NET 10 Runtime。"),
+        _ => S("see the log.", "請查看記錄檔。"),
+    };
+
     public static string GifPickTitle => S("Choose a GIF", "選擇 GIF");
     public static string GifCropTitle => S("Select GIF region (4:1)", "選取 GIF 區域（4:1）");
     public static string GifCropHint =>

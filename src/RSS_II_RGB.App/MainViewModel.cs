@@ -1,3 +1,7 @@
+using RSS_II_RGB.Core.Layout;
+using Avalonia.Platform.Storage;
+using Avalonia.Media.Imaging;
+using Avalonia;
 using System.Globalization;
 using System.IO;
 using Avalonia.Controls;
@@ -21,6 +25,7 @@ internal sealed partial class MainViewModel : ObservableObject
     private readonly KeyboardController _controller;
     private readonly SettingsService _settings;
     private readonly ILogSink _log;
+    private readonly GifImporter _gifImporter;
     private readonly IStartupManager _startup;
     private bool _ready;
     private bool _loading;
@@ -130,9 +135,15 @@ internal sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private string _gifStatusText = L.GifNone;
 
-    public MainViewModel(KeyboardController controller, SettingsService settings, IStartupManager startup, ILogSink log)
+    [ObservableProperty]
+    private bool _isImportingGif;
+
+    private CancellationTokenSource? _gifImport;
+
+    public MainViewModel(KeyboardController controller, SettingsService settings, IStartupManager startup, GifImporter gifImporter, ILogSink log)
     {
         _log = log;
+        _gifImporter = gifImporter;
         _controller = controller;
         _settings = settings;
         _startup = startup;
@@ -202,7 +213,6 @@ internal sealed partial class MainViewModel : ObservableObject
             Temp2 = (decimal)s.TempThresholds[1];
             Temp3 = (decimal)s.TempThresholds[2];
         }
-        LoadGifAnimation(s);
         _loading = false;
         _ready = true;
 
@@ -214,7 +224,7 @@ internal sealed partial class MainViewModel : ObservableObject
         _controller.StateChanged += OnControllerStateChanged;
         StatusText = L.StatusSearching;
         _controller.Start();
-        return Task.CompletedTask;
+        return LoadGifAnimationAsync(s);
     }
 
     private void OnControllerStateChanged() => Dispatcher.UIThread.Post(() =>
@@ -235,61 +245,115 @@ internal sealed partial class MainViewModel : ObservableObject
     }
 
     // Restore a previously imported GIF animation so EffectChoice.Gif can play it.
-    private void LoadGifAnimation(AppSettings s)
+    private async Task LoadGifAnimationAsync(AppSettings s)
     {
-        if (string.IsNullOrEmpty(s.GifAnimPath) || !File.Exists(s.GifAnimPath))
+        if (string.IsNullOrEmpty(s.GifAnimPath))
         {
-            GifStatusText = L.GifNone;
             return;
         }
         try
         {
-            KbAnim anim = KbAnim.Load(s.GifAnimPath);
+            KbAnim anim = await KbAnim.LoadAsync(s.GifAnimPath);
             _controller.SetGifAnimation(anim);
-            string name = string.IsNullOrEmpty(s.GifSourcePath) ? "" : Path.GetFileName(s.GifSourcePath);
-            GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportedFormat, name, anim.Frames.Count);
+            GifStatusText = ImportedText(s.GifSourcePath, anim);
         }
         catch (Exception ex)
         {
             _log.Log(LogLevel.Warning, "Could not load the imported animation.", ex);
-            GifStatusText = L.GifNone;
+            GifStatusText = L.GifUnreadable;
+            if (SelectedEffect == EffectChoice.Gif)
+            {
+                SelectedEffect = EffectChoice.Rainbow; // an animation that is not there would be a dark keyboard
+            }
         }
     }
 
-    /// <summary>Pick a GIF, crop it, bake it, and switch the base effect to it.</summary>
+    private static string ImportedText(string? sourcePath, KbAnim anim) => string.Format(
+        CultureInfo.InvariantCulture, L.GifImportedFormat, Path.GetFileName(sourcePath ?? ""), anim.Frames.Count);
+
+    /// <summary>
+    /// Pick a GIF, crop it, bake it, and switch the base effect to it. The last animation plays on until then. Never
+    /// throws; one at a time.
+    /// </summary>
     public async Task ImportGifAsync(Window owner)
     {
-        AppSettings s = _settings.Settings;
-        GifImportOutcome outcome = await GifImportService.ImportAsync(
-            owner, s.GifSourcePath, s.GifCrop, _log, status => GifStatusText = status);
-        if (outcome.Cancelled)
+        if (IsImportingGif)
         {
             return;
         }
-        if (!outcome.Success)
-        {
-            _log.Log(LogLevel.Warning, $"GIF import failed: {outcome.Error}");
-            GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportFailedFormat, outcome.Error);
-            return;
-        }
-
+        IsImportingGif = true;
+        string before = GifStatusText;
+        using var cancel = new CancellationTokenSource();
+        _gifImport = cancel;
         try
         {
-            KbAnim anim = KbAnim.Load(outcome.AnimPath!);
-            _controller.SetGifAnimation(anim);
-            s.GifAnimPath = outcome.AnimPath;
-            s.GifSourcePath = outcome.SourcePath;
-            s.GifCrop = outcome.Crop;
-            GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportedFormat,
-                Path.GetFileName(outcome.SourcePath ?? ""), outcome.FrameCount) + L.GifReadyNote;
-            SelectedEffect = EffectChoice.Gif; // switches the base effect + persists via Apply()
-            _settings.Save();
+            GifStatusText = await ImportGifAsync(owner, cancel.Token) ?? before;
+        }
+        catch (OperationCanceledException)
+        {
+            GifStatusText = L.GifCancelled;
+        }
+        catch (GifImportException ex)
+        {
+            GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportFailedFormat, L.GifFailureText(ex.Failure));
         }
         catch (Exception ex)
         {
-            _log.Log(LogLevel.Error, "Could not use the imported animation.", ex);
-            GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportFailedFormat, ex.Message);
+            _log.Log(LogLevel.Error, "GIF import failed.", ex);
+            GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportFailedFormat, L.GifFailureText(GifFailure.Failed));
         }
+        finally
+        {
+            _gifImport = null;
+            IsImportingGif = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelGifImport() => _gifImport?.Cancel();
+
+    // The new status, or null when the user backed out.
+    private async Task<string?> ImportGifAsync(Window owner, CancellationToken ct)
+    {
+        IReadOnlyList<IStorageFile> files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = L.GifPickTitle,
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("GIF") { Patterns = new[] { "*.gif" } } },
+        });
+        if (files.Count == 0)
+        {
+            return null;
+        }
+        string gifPath = files[0].TryGetLocalPath() ?? throw new GifImportException(GifFailure.NoLocalPath);
+
+        GifStatusText = L.GifProcessing;
+        (byte[] png, PixelSize canvas) = await _gifImporter.PreviewAsync(gifPath, ct);
+
+        // Re-seed the crop only when re-cropping the same source.
+        AppSettings s = _settings.Settings;
+        PixelRect? initial = s.GifCrop is { Length: 4 } c && string.Equals(s.GifSourcePath, gifPath, StringComparison.OrdinalIgnoreCase)
+            ? new PixelRect(c[0], c[1], c[2], c[3])
+            : null;
+        KeyboardProfile profile = _controller.Profile;
+        PixelRect? crop;
+        using (Bitmap image = await Task.Run(() => new Bitmap(new MemoryStream(png)), ct))
+        {
+            crop = await new GifCropWindow(image, canvas, profile.Cols, profile.Rows, initial).ShowDialog<PixelRect?>(owner);
+        }
+        if (crop is not { } rect)
+        {
+            return null;
+        }
+
+        KbAnim anim = await _gifImporter.BakeAsync(gifPath, rect, profile.Cols, profile.Rows, ct);
+        _controller.SetGifAnimation(anim);
+        s.GifAnimPath = _gifImporter.AnimPath;
+        s.GifSourcePath = gifPath;
+        s.GifCrop = new[] { rect.X, rect.Y, rect.Width, rect.Height };
+        SelectedEffect = EffectChoice.Gif;
+        _settings.Save();
+        return ImportedText(gifPath, anim) + L.GifReadyNote;
     }
 
     partial void OnSelectedEffectChanged(EffectChoice value) => Apply();

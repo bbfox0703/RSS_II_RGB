@@ -69,7 +69,7 @@
     The GifBakeHost is a second non-AOT process (also not referenced — Magick.NET must
     NOT be linked into the AOT app). Build it and copy its FULL output (incl. the
     native image libs) into a gifbakehost\ subfolder next to the app, where
-    GifImportService finds it.
+    GifImporter finds it.
   -->
   <Target Name="BuildAndCopyGifBakeHost" AfterTargets="Build;Publish">
     <MSBuild Projects="..\RSS_II_RGB.GifBakeHost\RSS_II_RGB.GifBakeHost.csproj"

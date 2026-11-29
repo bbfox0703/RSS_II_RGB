@@ -12,6 +12,30 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — GIF import, audit group G9 [G9-GIF-2026-11-29]
+
+- **Library (X-01, F-03):** Magick.NET-Q8-x64 15.1.1 for the 14.14.0 of eight platforms. The NuGet advisories are gone, and
+  `dist` is 69 MB, about 270 before. The maintainer chose to keep the helper over a decoder of our own.
+- **Untrusted input (D-02, D-03, D-04):** the helper checks the signature and the canvas before the library sees the file;
+  a policy lets it read GIF and write PNG alone; 4096 pixels, 2 GB, no disk cache; 60 s, after which it is ended. The
+  preview comes from the helper, so the app decodes no GIF.
+- **Helper runs (D-14, D-17, D-18, D-11):** the request goes over standard input and nothing lies in the temporary folder;
+  the helper writes new files alone; a missing helper or runtime is named. `IHelperRunner` is the seam.
+- **Import (D-01, E-10, D-05, D-10, D-20):** one at a time, never an exception to the window, a cancel button, and the
+  causes in both languages.
+- **`.kbanim` (D-06, D-07, D-08, D-15, D-16, D-22):** exact parsing, limits of the format in the constructor, asynchronous
+  loading, replaced by a move. An unreadable one is said so and the base effect becomes Rainbow instead of a dark
+  keyboard. An animation starts at its first frame and goes on across a rebuild.
+- **Crop (D-12, D-13, D-19, D-21):** whole-pixel rectangles keep the grid's aspect, from the profile; the left button
+  alone; a lost capture ends a drag; delays up to 10 ms play at 100.
+- **Verified:** 36 tests added, 298 of 298 pass, most with the real helper. Before and after: a PNG and an SVG named .gif
+  were decoded, now refused; a 20 000 x 20 000 GIF took 28 s, now 0.2 s and "too large". The bake of a 400-frame GIF is
+  byte-identical to the old helper's. The whole flow was driven on an isolated AOT copy: import, crop, failures, backing
+  out, cancelling a bake, restart, a damaged animation. The maintainer's own animation still loads.
+- **Confirmed by the maintainer:** an import by hand, with the file picker and dragging in the crop window.
+
+-----
+
 ## 2026-11-29 (unreleased) — Keyboard device and layouts, audit group G8 [G8-DEVICE-2026-11-29]
 
 - **I/O (A-01, A-12, A-18):** overlapped, with a limit of 300 ms for a query and 1 s for a frame. A keyboard that does not

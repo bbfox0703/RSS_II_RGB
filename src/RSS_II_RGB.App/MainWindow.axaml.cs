@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     {
         if (DataContext is MainViewModel vm)
         {
-            await vm.ImportGifAsync(this);
+            await vm.ImportGifAsync(this); // never throws
         }
     }
 }

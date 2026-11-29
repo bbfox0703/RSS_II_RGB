@@ -20,6 +20,12 @@ internal static class AppConstants
     // The helper's program, relative to the app's folder (the csproj copies it there).
     public const string SensorsHostPath = @"sensorshost\RSS_II_RGB.SensorsHost.exe";
 
+    // GIF import: the helper, the folder and file below %LOCALAPPDATA%\RSS_II_RGB, and the helper's time limit.
+    public const string GifBakeHostPath = @"gifbakehost\RSS_II_RGB.GifBakeHost.exe";
+    public const string AnimsFolder = "anims";
+    public const string AnimFileName = "current.kbanim";
+    public static readonly TimeSpan GifTimeout = TimeSpan.FromSeconds(60);
+
     // Every zone takes a z-order slot, and the zone bands in KeyboardController hold a bounded number of them.
     public const int MaxZones = 256;
 

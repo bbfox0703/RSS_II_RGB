@@ -77,7 +77,10 @@
             </WrapPanel>
 
             <TextBlock Text="{x:Static vm:L.GifLabel}" FontWeight="SemiBold"/>
-            <Button Content="{x:Static vm:L.GifImportButton}" Click="OnImportGif" HorizontalAlignment="Left"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="{x:Static vm:L.GifImportButton}" Click="OnImportGif" IsEnabled="{Binding !IsImportingGif}"/>
+                <Button Content="{x:Static vm:L.GifCancelButton}" Command="{Binding CancelGifImportCommand}" IsVisible="{Binding IsImportingGif}"/>
+            </StackPanel>
             <TextBlock Text="{Binding GifStatusText}" Opacity="0.8" TextWrapping="Wrap"/>
 
             <Button Content="{x:Static vm:L.ZoneEditorButton}" Click="OnOpenZoneEditor"

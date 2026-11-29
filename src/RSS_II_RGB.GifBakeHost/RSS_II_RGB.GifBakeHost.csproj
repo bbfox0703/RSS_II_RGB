@@ -15,6 +15,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- One platform, so that the image library brings the native files of no other; the output path, which the
+         app copies from, stays. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <!-- Runs on a newer .NET when this one is not installed. -->
     <RollForward>Major</RollForward>
   </PropertyGroup>
@@ -24,9 +30,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Same image library the user's SteamGifCropper uses: GIF decode + crop +
-         resize. Q8 (8-bit quantum) keeps the native payload smaller than Q16. -->
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="14.14.0" />
+    <!-- Q8 (8-bit quantum) keeps the native payload smaller than Q16. -->
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" />
   </ItemGroup>
 
 </Project>

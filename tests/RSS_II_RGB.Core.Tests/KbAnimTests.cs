@@ -32,10 +32,7 @@ public class KbAnimTests
         var frames = new[] { GradientFrame(100, 0), GradientFrame(40, 1), GradientFrame(250, 2) };
         var anim = new KbAnim(Cols, Rows, frames);
 
-        using var ms = new MemoryStream();
-        anim.Save(ms);
-        ms.Position = 0;
-        KbAnim loaded = KbAnim.Load(ms);
+        KbAnim loaded = KbAnim.Parse(anim.ToBytes());
 
         Assert.Equal(Cols, loaded.Cols);
         Assert.Equal(Rows, loaded.Rows);
@@ -43,15 +40,14 @@ public class KbAnimTests
         for (int i = 0; i < frames.Length; i++)
         {
             Assert.Equal(frames[i].DelayMs, loaded.Frames[i].DelayMs);
-            Assert.Equal(frames[i].Pixels, loaded.Frames[i].Pixels);
+            Assert.Equal(frames[i].Pixels.ToArray(), loaded.Frames[i].Pixels.ToArray());
         }
     }
 
     [Fact]
     public void Load_RejectsBadMagic()
     {
-        using var ms = new MemoryStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
-        Assert.Throws<InvalidDataException>(() => KbAnim.Load(ms));
+        Assert.Throws<InvalidDataException>(() => KbAnim.Parse(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }));
     }
 
     [Fact]

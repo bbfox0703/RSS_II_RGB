@@ -32,6 +32,9 @@ internal static class WindowsConstants
     public const int ERROR_FILE_NOT_FOUND = 2;
     public const int ERROR_PATH_NOT_FOUND = 3;
 
+    // What is kept of a one-shot helper's output, characters.
+    public const int HelperOutputLimit = 64 * 1024;
+
     // Exit codes of the .NET host when the runtime an app needs is not installed.
     public const int HOST_LIBRARY_MISSING = unchecked((int)0x80008083);
     public const int HOST_FRAMEWORK_MISSING = unchecked((int)0x80008096);
