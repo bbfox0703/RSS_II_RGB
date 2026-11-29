@@ -117,6 +117,8 @@ only that base layer, so everything above it stays at full intensity.
   II (vendor `0x0B05`). A keyboard from another brand — e.g. a **Razer**
   controlled by Synapse — is invisible to this app, so the two run side by side
   without conflict.
+- **Several users logged on:** the app of the session at the computer drives the keyboard; the others pause, as
+  does one whose session is used over Remote Desktop.
 - **Reactive reacts to *any* keyboard:** the keypress effect uses a global
   system‑wide hook, so typing on a *second* keyboard still triggers flares/ripples
   on the Scope II. (Audio and metrics are unaffected — they read sensors, not
@@ -145,9 +147,9 @@ dotnet publish src/RSS_II_RGB.App -r win-x64 -c Release
 Requires the **.NET 10 SDK**. The build also compiles the `SensorsHost` and
 `GifBakeHost` helpers and copies them into `sensorshost\` / `gifbakehost\`
 subfolders next to the app, where the app launches them from. CI runs only when you
-push a `vX.Y.Z` tag: it builds, tests, and — if
+push a `vYYYYMMDD` tag (a second one that day: `-v2`): it builds, tests, and — if
 those pass — publishes a release zip automatically (see
-[`.github/workflows`](.github/workflows)). Normal pushes/merges don't trigger it.
+[`.github/workflows`](.github/workflows)). The tag is the program's version. Normal pushes/merges don't trigger it.
 
 ### Solution layout
 

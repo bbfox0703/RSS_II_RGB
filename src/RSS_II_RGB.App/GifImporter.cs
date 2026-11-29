@@ -38,7 +38,7 @@ internal sealed class GifImporter
 
     public GifImporter(IHelperRunner runner, ILogSink log) : this(runner, log, Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        AppConstants.AppFolderName, AppConstants.AnimsFolder))
+        CoreConstants.AppFolderName, AppConstants.AnimsFolder))
     {
     }
 

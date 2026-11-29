@@ -18,17 +18,18 @@ internal sealed class TrayIconManager : IDisposable
     private readonly Window _window;
 
     private TrayIcon? _trayIcon;
-    private EventWaitHandle? _showEvent;
+    private readonly EventWaitHandle _showEvent; // the process's, so not disposed here
     private Thread? _listener;
     private volatile bool _running;
 
-    public TrayIconManager(IClassicDesktopStyleApplicationLifetime desktop, Window window)
+    public TrayIconManager(IClassicDesktopStyleApplicationLifetime desktop, Window window, EventWaitHandle showEvent)
     {
+        _showEvent = showEvent;
         _desktop = desktop;
         _window = window;
     }
 
-    public void Initialize(bool startHidden = false)
+    public void Initialize()
     {
         // We own shutdown: hiding the window must not quit the app.
         _desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -47,19 +48,7 @@ internal sealed class TrayIconManager : IDisposable
         _window.Closing += OnClosing;
         _window.PropertyChanged += OnWindowPropertyChanged;
 
-        // Auto-started minimised: hide to the tray as soon as the window opens.
-        if (startHidden)
-        {
-            _window.Opened += OnFirstOpened;
-        }
-
         StartActivationListener();
-    }
-
-    private void OnFirstOpened(object? sender, EventArgs e)
-    {
-        _window.Opened -= OnFirstOpened;
-        _window.Hide();
     }
 
     private NativeMenu BuildMenu()
@@ -97,6 +86,7 @@ internal sealed class TrayIconManager : IDisposable
 
     private void ShowWindow() => Dispatcher.UIThread.Post(() =>
     {
+        _desktop.MainWindow ??= _window;
         _window.Show();
         _window.WindowState = WindowState.Normal;
         _window.Activate();
@@ -114,7 +104,6 @@ internal sealed class TrayIconManager : IDisposable
     // Background thread that waits for a second launch to ask us to surface.
     private void StartActivationListener()
     {
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, AppConstants.ShowWindowEventName);
         _running = true;
         _listener = new Thread(ListenLoop) { IsBackground = true, Name = "rss-tray-activate" };
         _listener.Start();
@@ -126,7 +115,7 @@ internal sealed class TrayIconManager : IDisposable
         {
             try
             {
-                if (_showEvent!.WaitOne(500) && _running)
+                if (_showEvent.WaitOne(500) && _running)
                 {
                     ShowWindow();
                 }
@@ -142,7 +131,6 @@ internal sealed class TrayIconManager : IDisposable
     {
         _running = false;
         _listener?.Join(1000);
-        _showEvent?.Dispose();
         _trayIcon?.Dispose();
         _trayIcon = null;
     }

@@ -1,7 +1,7 @@
 namespace RSS_II_RGB.Core;
 
 /// <summary>
-/// Centralised magic values for the Core project (CLAUDE.md rule 8).
+/// Centralised magic values for the Core project (CLAUDE.md rule 7).
 /// Protocol bytes, frame geometry, and timing. Nothing platform-specific lives here.
 /// </summary>
 public static class CoreConstants
@@ -48,6 +48,9 @@ public static class CoreConstants
     public const int MaxGifSide = 4096;                 // of the canvas, pixels
     public const int GifPreviewSide = 1024;             // of the preview handed to the app
     public const long MaxAnimBytes = 64 * 1024 * 1024;  // of a .kbanim the app loads
+
+    // ----- Files -----
+    public const string AppFolderName = "RSS_II_RGB"; // below the user's local application data
 
     // ----- Logging -----
     // One folder under Logs\ per process.

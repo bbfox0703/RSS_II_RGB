@@ -48,7 +48,7 @@ public class KeyboardDeviceTests
     private static async Task<Win32KeyboardDevice> OpenAsync(NamedPipeServerStream keyboard, SafeFileHandle handle, CancellationToken ct)
     {
         Task answers = AnswerAsync(keyboard, ct);
-        Win32KeyboardDevice device = await Win32KeyboardDevice.CreateAsync(handle, ct);
+        Win32KeyboardDevice device = await Win32KeyboardDevice.CreateAsync(handle, "test", ct);
         await answers;
         return device;
     }
@@ -62,7 +62,7 @@ public class KeyboardDeviceTests
         {
             await using Win32KeyboardDevice device = await OpenAsync(keyboard, handle, ct);
 
-            Assert.Equal(new DeviceInfo("01.00.13", 116), device.Info);
+            Assert.Equal(new DeviceInfo("test", "01.00.13", 116), device.Info);
             Assert.Same(ScopeIILayout.Profile, device.Profile);
         }
     }
@@ -76,9 +76,9 @@ public class KeyboardDeviceTests
             var drain = new byte[4096];
             _ = keyboard.ReadAsync(drain, TestContext.Current.CancellationToken).AsTask();
             var watch = Stopwatch.StartNew();
-            await using Win32KeyboardDevice device = await Win32KeyboardDevice.CreateAsync(handle, TestContext.Current.CancellationToken);
+            await using Win32KeyboardDevice device = await Win32KeyboardDevice.CreateAsync(handle, "test", TestContext.Current.CancellationToken);
 
-            Assert.Equal(new DeviceInfo("unknown", -1), device.Info);
+            Assert.Equal(new DeviceInfo("test", "unknown", -1), device.Info);
             Assert.Same(ScopeIILayout.Profile, device.Profile);
             Assert.InRange(watch.ElapsedMilliseconds, 300, 3000);
         }

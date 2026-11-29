@@ -12,6 +12,7 @@ A one-off package: `uv run --with <pkg> python <script>`; a package a tracked sc
 | `check_text_integrity.py` | No control byte in a tracked text file. |
 | `comment_impact.py` | Aid, not a gate: which comments elsewhere name a symbol the diff touches. |
 | `comment_lang.py` | Comment scanners shared by the gates. |
+| `package.ps1` | Adds the licences to a published folder and checks it. `licenses/`: texts that packages do not carry. |
 | `ScopeIIProbe/` | Hardware probe kept as a protocol reference. |
 
 Rules: [`docs/comment-rules.md`](../docs/comment-rules.md).

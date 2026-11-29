@@ -8,8 +8,8 @@
       - Release  : dotnet build, Release config (default)
       - Publish  : Native AOT trimmed exe of the App into dist\ (distribution)
 
-    The non-AOT SensorsHost helper is built and copied into dist\sensorshost\
-    by the App's own MSBuild target.
+    The non-AOT helpers SensorsHost and GifBakeHost are built and copied into their
+    folders beside the app by src\HelperPrograms.targets.
 
 .PARAMETER Mode
     Build mode: Debug, Release, or Publish (default: Release)
@@ -18,10 +18,7 @@
     Build target: All, App, Test (default: All)
 
 .PARAMETER Clean
-    Remove dist\ as well (bin/obj are always removed before a build)
-
-.PARAMETER SkipRestore
-    Skip NuGet package restore (faster if already restored)
+    Remove dist\ as well (bin/obj are always removed before a build, and dist\ before a publish)
 
 .EXAMPLE
     .\build.ps1                       # Release build, all projects + tests
@@ -41,7 +38,6 @@ param(
     [string]$Target = "All",
 
     [switch]$Clean,
-    [switch]$SkipRestore,
 
     [string]$LogFile = ""
 )
@@ -162,13 +158,36 @@ function Enter-VsDevEnvironment() {
 }
 
 function Remove-BinObj() {
-    # Always clean-build: remove bin/obj under src\ and tests\ first.
+    # Always clean-build: remove bin/obj under src\ and tests\ first. What stays behind would end up in the build
+    # without a word, so a failure ends the script.
     foreach ($base in @("src", "tests")) {
         $dir = Join-Path $ROOT_DIR $base
         if (-not (Test-Path $dir)) { continue }
-        Get-ChildItem -Path $dir -Recurse -Directory -Include bin, obj -ErrorAction SilentlyContinue |
-            ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        # Listed first: a folder that is gone cannot be searched on.
+        $found = @(Get-ChildItem -Path $dir -Recurse -Directory -Include bin, obj)
+        foreach ($d in $found) {
+            if (Test-Path $d.FullName) { Remove-Item $d.FullName -Recurse -Force }
+        }
     }
+}
+
+function Get-RunningPrograms() {
+    # Programs of this folder that run hold their files; one installed elsewhere does not matter.
+    Get-Process -Name "RSS_II_RGB.*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and $_.Path.StartsWith("$ROOT_DIR\", [StringComparison]::OrdinalIgnoreCase) }
+}
+
+function Stop-Build([string]$Text) {
+    Write-Fail $Text
+    if ($script:transcriptActive) { try { Stop-Transcript | Out-Null } catch { } }
+    exit 1
+}
+
+# Through the pipeline, so that the transcript has the output: it records no program that writes to the console itself.
+# From the root, because dotnet takes global.json, and with it the SDK, from the current folder.
+function Invoke-Dotnet() {
+    Push-Location $ROOT_DIR
+    try { & dotnet @args | Out-Host } finally { Pop-Location }
 }
 
 # ============================================================
@@ -181,20 +200,25 @@ Write-Info "Config: $Config"
 Write-Info "Clean:  $Clean"
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    Write-Fail "dotnet SDK not found in PATH"
-    exit 1
+    Stop-Build "dotnet SDK not found in PATH"
 }
-Write-Info "dotnet: $(dotnet --version)"
+Write-Info "dotnet:"
+Invoke-Dotnet --version
 
 # ============================================================
 # Clean
 # ============================================================
 
 Write-Step "Removing bin/obj (clean build)..."
-Remove-BinObj
-if ($Clean -and (Test-Path $DIST_DIR)) {
-    Remove-Item $DIST_DIR -Recurse -Force -ErrorAction SilentlyContinue
+$running = @(Get-RunningPrograms)
+if ($running) { Stop-Build "Running from this folder, close first: $(($running | ForEach-Object Path) -join ', ')" }
+try {
+    Remove-BinObj
+    if (($Clean -or ($Mode -eq "Publish" -and $Target -ne "Test")) -and (Test-Path $DIST_DIR)) {
+        Remove-Item $DIST_DIR -Recurse -Force
+    }
 }
+catch { Stop-Build "Could not clean: $_" }
 Write-Ok "Clean complete"
 
 $exitCode = 0
@@ -203,9 +227,9 @@ $exitCode = 0
 # Restore
 # ============================================================
 
-if (-not $SkipRestore -and $exitCode -eq 0) {
+if ($exitCode -eq 0) {
     Write-Step "Restoring NuGet packages..."
-    & dotnet restore $SLN --nologo -v q
+    Invoke-Dotnet restore $SLN --nologo -v q "-tl:off"
     if ($LASTEXITCODE -ne 0) { Write-Fail "Restore failed"; $exitCode = 1 } else { Write-Ok "Packages restored" }
 }
 
@@ -228,31 +252,26 @@ if ($exitCode -eq 0 -and $Target -in "All", "App") {
             # IlcUseEnvironmentalTools: use the MSVC linker already on PATH (loaded
             # above) instead of ILCompiler running its own vcvars discovery, which
             # is fragile when the inherited environment is bloated.
-            & dotnet publish $APP_PROJ `
+            Invoke-Dotnet publish $APP_PROJ `
                 -c Release `
                 -r $RID `
-                -p:PublishAot=true `
-                -p:IlcUseEnvironmentalTools=true `
+                "-p:PublishAot=true" `
+                "-p:IlcUseEnvironmentalTools=true" `
                 -o $DIST_DIR `
-                --nologo
+                --nologo `
+                "-tl:off"
 
             if ($LASTEXITCODE -ne 0) {
                 Write-Fail "AOT publish failed"
                 $exitCode = 1
             }
             else {
-                $exe = Join-Path $DIST_DIR "RSS_II_RGB.App.exe"
-                if (Test-Path $exe) {
-                    # Distribution ships without *.pdb symbols.
-                    Get-ChildItem -Path $DIST_DIR -Recurse -Filter "*.pdb" -File -ErrorAction SilentlyContinue |
-                        Remove-Item -Force -ErrorAction SilentlyContinue
-                    Write-Ok "RSS_II_RGB.App.exe ($(Get-FileSize $exe))"
-                    if (Test-Path (Join-Path $DIST_DIR "sensorshost\RSS_II_RGB.SensorsHost.exe")) {
-                        Write-Ok "SensorsHost helper -> dist\sensorshost\"
-                    }
+                try {
+                    & (Join-Path $ROOT_DIR "tools\package.ps1") -Path $DIST_DIR
+                    Write-Ok "RSS_II_RGB.App.exe ($(Get-FileSize (Join-Path $DIST_DIR 'RSS_II_RGB.App.exe')))"
                 }
-                else {
-                    Write-Fail "RSS_II_RGB.App.exe not found in publish output"
+                catch {
+                    Write-Fail "$_"
                     $exitCode = 1
                 }
             }
@@ -262,7 +281,7 @@ if ($exitCode -eq 0 -and $Target -in "All", "App") {
         Write-Banner "Build  |  $Config"
         $project = if ($Target -eq "App") { $APP_PROJ } else { $SLN }
         Write-Step "dotnet build ($Config)..."
-        & dotnet build $project -c $Config --nologo -v minimal
+        Invoke-Dotnet build $project -c $Config --nologo -v minimal "-tl:off"
         if ($LASTEXITCODE -ne 0) { Write-Fail "Build failed"; $exitCode = 1 } else { Write-Ok "Build succeeded" }
     }
 }
@@ -274,7 +293,7 @@ if ($exitCode -eq 0 -and $Target -in "All", "App") {
 if ($exitCode -eq 0 -and $Target -in "All", "Test") {
     Write-Banner "Unit Tests"
     Write-Step "dotnet test ($Config)..."
-    & dotnet test --solution $SLN -c $Config --nologo
+    Invoke-Dotnet test --solution $SLN -c $Config --nologo
     if ($LASTEXITCODE -ne 0) { Write-Fail "Tests failed"; $exitCode = 1 } else { Write-Ok "All tests passed" }
 }
 

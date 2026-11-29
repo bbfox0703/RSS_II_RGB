@@ -437,5 +437,8 @@ FodyWeavers.xsd
 /dist/
 /build_log.txt
 
+# Local settings of Claude Code
+.claude/settings.local.json
+
 # uv environment (recreate with `uv sync`)
 /.venv/

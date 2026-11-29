@@ -1,3 +1,4 @@
+using RSS_II_RGB.Core.Device;
 using RSS_II_RGB.Core.Ipc;
 using RSS_II_RGB.Core.Logging;
 using RSS_II_RGB.Core.Rendering;
@@ -15,7 +16,7 @@ public sealed class MainViewModelTests : IDisposable
     public MainViewModelTests()
     {
         var log = new NullLog();
-        _controller = new KeyboardController(log, new SensorState());
+        _controller = new KeyboardController(log, new SensorState(), new NoKeyboard(), _ => throw new NotSupportedException(), new Console());
         _vm = new MainViewModel(_controller, new SettingsService(log, Path.Combine(_dir, "settings.json")), new NoStartup(),
                                 new GifImporter(new NoHelper(), log, _dir), log);
     }
@@ -96,9 +97,23 @@ public sealed class MainViewModelTests : IDisposable
 
         public bool IsEnabled() => false;
 
+        public void Repair()
+        {
+        }
+
         public void SetEnabled(bool enabled)
         {
         }
+    }
+
+    private sealed class NoKeyboard : IKeyboardDeviceFactory
+    {
+        public Task<IKeyboardDevice?> FindAsync(CancellationToken ct = default) => Task.FromResult<IKeyboardDevice?>(null);
+    }
+
+    private sealed class Console : IConsoleSession
+    {
+        public bool IsActive => true;
     }
 
     private sealed class NoHelper : IHelperRunner

@@ -17,6 +17,8 @@ setlocal EnableDelayedExpansion
 ::   build publish clean   Clean + publish
 :: ============================================================
 
+:: Taken now: shift moves %0 as well.
+set "HERE=%~dp0"
 set "MODE=Release"
 set "TARGET=All"
 set "CLEAN="
@@ -46,7 +48,7 @@ echo  ERROR: Unknown argument '%~1'
 goto :usage_error
 
 :run
-set "LOG=%~dp0build_log.txt"
+set "LOG=%HERE%build_log.txt"
 
 echo.
 echo  RSS_II_RGB Build
@@ -66,7 +68,7 @@ echo.
 
 :: -File avoids encoding issues at the cmd -> PowerShell boundary.
 :: Logging is handled inside build.ps1 via Start-Transcript.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" -Mode %MODE% -Target %TARGET% %CLEAN% -LogFile "%LOG%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%build.ps1" -Mode %MODE% -Target %TARGET% %CLEAN% -LogFile "%LOG%"
 set "EC=%ERRORLEVEL%"
 
 if %EC% neq 0 (

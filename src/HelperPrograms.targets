@@ -1,0 +1,61 @@
+<Project>
+
+  <!--
+    Builds the programs of @(HelperProgram) and copies each one, with all it needs, into its Folder beside the output.
+    They are references so that restoring this project restores them, and are not linked: an AOT app must not contain
+    their libraries. The removed properties are those a command line or a publish sets for this project alone.
+  -->
+  <PropertyGroup>
+    <HelperUndefine>RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishAot;PublishTrimmed;PublishSingleFile;OutputPath;OutDir;PublishDir;Platform</HelperUndefine>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="@(HelperProgram)" ReferenceOutputAssembly="false" Private="false"
+                      SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="$(HelperUndefine)" />
+  </ItemGroup>
+
+  <!-- Asks each helper where its output is, so no path of it is repeated here. -->
+  <Target Name="FindHelperFiles" Outputs="%(HelperProgram.Identity)">
+    <PropertyGroup>
+      <_HelperFolder>%(HelperProgram.Folder)</_HelperFolder>
+      <_HelperName>%(HelperProgram.Filename)</_HelperName>
+    </PropertyGroup>
+    <MSBuild Projects="@(HelperProgram)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)"
+             RemoveProperties="$(HelperUndefine)">
+      <Output TaskParameter="TargetOutputs" PropertyName="_HelperPath" />
+    </MSBuild>
+    <PropertyGroup>
+      <_HelperDir>$([System.IO.Path]::GetDirectoryName('$(_HelperPath)'))</_HelperDir>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_HelperDir)\$(_HelperName).exe')" Text="The helper '$(_HelperDir)\$(_HelperName).exe' was not built." />
+    <ItemGroup>
+      <HelperFile Include="$(_HelperDir)\**\*" Folder="$(_HelperFolder)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- A file left from an older build is removed: it would be shipped with the rest. -->
+  <Target Name="CopyHelpersToOutput" AfterTargets="Build" DependsOnTargets="FindHelperFiles">
+    <PropertyGroup>
+      <!-- One spelling, since an item is removed by how its path is written. -->
+      <_HelperOut>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)'))</_HelperOut>
+    </PropertyGroup>
+    <Copy SourceFiles="@(HelperFile)" DestinationFiles="@(HelperFile->'$(_HelperOut)%(Folder)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <_StaleHelperFile Include="$(_HelperOut)%(HelperProgram.Folder)\**\*" />
+      <_StaleHelperFile Remove="@(HelperFile->'$(_HelperOut)%(Folder)\%(RecursiveDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Delete Files="@(_StaleHelperFile)" />
+  </Target>
+
+  <!-- A package has no symbols. -->
+  <Target Name="CopyHelpersToPublish" AfterTargets="Publish" DependsOnTargets="FindHelperFiles">
+    <ItemGroup>
+      <_PublishedHelperFile Include="@(HelperFile)" Condition="'%(Extension)' != '.pdb'" />
+    </ItemGroup>
+    <RemoveDir Directories="$(PublishDir)%(HelperProgram.Folder)" />
+    <Copy SourceFiles="@(_PublishedHelperFile)"
+          DestinationFiles="@(_PublishedHelperFile->'$(PublishDir)%(Folder)\%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
+
+</Project>

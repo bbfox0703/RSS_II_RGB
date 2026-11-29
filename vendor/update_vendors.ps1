@@ -8,9 +8,10 @@
     Project rule (CLAUDE.md rule 8): vendored deps are clones, not git
     submodules. This is the single entry point for refreshing them.
 
-    Each entry in the $Vendors table below is cloned from its Source
-    path (typically another local working repo) into a folder under
-    vendor/, tracking the specified Branch.
+    Each entry in the $Vendors table below is cloned from its Source, a
+    URL or a local path, into a folder under vendor/, at its Commit. A
+    branch would give everybody another state, and tools/ScopeIIProbe
+    loads a prebuilt library from there.
 
     Re-running is idempotent.
 
@@ -40,12 +41,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Edit this table when adding a new vendored dep.
+# Edit this table when adding a new vendored dep or moving one to a newer commit.
 $Vendors = @(
     @{
         Name   = "openrgb"
         Source = "https://github.com/calcprogrammer1/openrgb"
-        Branch = "master"
+        Commit = "4306603a28c86e91f4dd4f89b41efd3005f0b810"
     }
 )
 
@@ -55,13 +56,13 @@ $failed = @()
 foreach ($v in $Vendors) {
     $name   = $v.Name
     $source = $v.Source
-    $branch = $v.Branch
+    $commit = $v.Commit
     $target = Join-Path $VendorDir $name
 
     Write-Host ""
     Write-Host "==> $name" -ForegroundColor Cyan
     Write-Host "    source: $source"
-    Write-Host "    branch: $branch"
+    Write-Host "    commit: $commit"
     Write-Host "    target: $target"
 
     # Source may be a local path or a remote URL (https/ssh/git). Only the
@@ -77,9 +78,9 @@ foreach ($v in $Vendors) {
 
     if ($DryRun) {
         if ($exists) {
-            Write-Host "    [dry-run] would: fetch + reset --hard origin/$branch"
+            Write-Host "    [dry-run] would: fetch + checkout $commit"
         } else {
-            Write-Host "    [dry-run] would: git clone --branch $branch $source $target"
+            Write-Host "    [dry-run] would: git clone $source $target + checkout $commit"
         }
         continue
     }
@@ -87,7 +88,7 @@ foreach ($v in $Vendors) {
     try {
         if (-not $exists) {
             Write-Host "    cloning..."
-            git clone --branch $branch -- "$source" "$target"
+            git clone --filter=blob:none --no-checkout -- "$source" "$target"
             if ($LASTEXITCODE -ne 0) { throw "git clone failed (exit $LASTEXITCODE)" }
         } else {
             # Safety: refuse to clobber uncommitted local changes
@@ -110,14 +111,15 @@ foreach ($v in $Vendors) {
             git -C "$target" fetch origin --prune
             if ($LASTEXITCODE -ne 0) { throw "git fetch failed (exit $LASTEXITCODE)" }
 
-            Write-Host "    checking out $branch..."
-            git -C "$target" checkout $branch
-            if ($LASTEXITCODE -ne 0) { throw "git checkout failed (exit $LASTEXITCODE)" }
-
-            Write-Host "    resetting to origin/$branch..."
-            git -C "$target" reset --hard "origin/$branch"
-            if ($LASTEXITCODE -ne 0) { throw "git reset failed (exit $LASTEXITCODE)" }
+            if ($dirty) {
+                git -C "$target" reset --hard
+                if ($LASTEXITCODE -ne 0) { throw "git reset failed (exit $LASTEXITCODE)" }
+            }
         }
+
+        Write-Host "    checking out $commit..."
+        git -C "$target" -c advice.detachedHead=false checkout --detach $commit
+        if ($LASTEXITCODE -ne 0) { throw "git checkout failed (exit $LASTEXITCODE)" }
 
         $head = git -C "$target" rev-parse --short HEAD
         Write-Host "    OK at $head" -ForegroundColor Green

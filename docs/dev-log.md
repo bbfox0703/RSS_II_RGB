@@ -12,6 +12,46 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Tests of the controller, sessions, auto-start, audit group G11 [G11-UI-2026-11-29]
+
+- **Seams (E-13, X-04):** the controller gets its keyboard, hook and session from outside, so its lifecycle has tests;
+  the cleanup at exit is a function of its own with tests.
+- **Sessions (E-16):** a session that is not the one at the computer leaves the keyboard to the one that is, and takes it
+  back; the window says so. A remote connection counts as away.
+- **Single instance (E-15):** the event exists before the instance is decided, so a second launch is never lost.
+- **Auto-start (E-17):** ticked when this copy starts and the user has not turned it off in Windows; an entry whose program
+  is gone is pointed here, one of another copy stays.
+- **Window (E-21, E-24, E-25):** one zone editor; the status names the connected model; `--minimized` shows no window.
+- **Constants (E-12).** **Not taken (E-23):** the settings read and the log stay synchronous, for the reasons in the table.
+- **Verified:** 22 tests added, 329 of 329 pass, four times; five deliberate breaks of the controller each fail them. Old
+  and new driven on isolated AOT copies: a second launch during the start was lost 11 of 12 times, now 0; `--minimized`
+  showed the window for 175 ms, now never; the editor opened twice gave two windows, now one. The real build ran on the
+  keyboard, with the settings and the auto-start entry unchanged.
+- **Not verified:** two users logged on at once, and a remote session.
+
+-----
+
+## 2026-11-29 (unreleased) — Build, package and release, audit group G10 [G10-BUILD-2026-11-29]
+
+- **Helpers (F-05, F-06, F-07, F-18, F-20):** `src/HelperPrograms.targets` builds them as references that are not linked,
+  asks them where their output is, fails when one is missing and removes what is stale. A fresh clone builds.
+- **Package (F-08, F-11):** `tools/package.ps1` adds the licences, made from the packages in use, and refuses symbols,
+  other platforms and missing programs. The local script and the workflow share it.
+- **Release workflow (F-01, F-02, F-10, F-15, F-23):** the job that runs code cannot write; the one that writes runs no
+  code and no third-party action. Actions are pinned by commit. When it runs is unchanged: a tag, or by hand.
+- **Version (F-12):** from the date tag, shown by Windows and logged at the start. Another form of tag fails.
+- **Toolchain (F-04, F-13, X-02, F-17, F-22):** the SDK and the vendored commit are pinned; trim and AOT warnings and
+  serious advisories are errors; Dependabot proposes updates. No lock files: the AOT compiler's version follows the SDK's.
+- **build.ps1, build.cmd (F-16, X-08):** they stop when they cannot clean or a program of the folder runs, log what dotnet
+  prints, and work from any folder.
+- **Verified:** on a clean copy, the workflow's steps with a tag (restore, build, 307 tests, publish, package); a clean
+  checkout failed with NETSDK1004 before; five output layouts; a stale file, a locked file, a running program, a missing
+  helper, a bad tag, reflection in a build and in a publish with the analyzers off. actionlint passes. The AOT file dialog
+  and the tray work.
+- **Not verified:** the workflow on GitHub.
+
+-----
+
 ## 2026-11-29 (unreleased) — The main window shows what applies, and that there is more [UI-LENGTH-2026-11-29]
 
 - **Asked by the maintainer:** how to let users see that the window is long and scrolls. At its default size it showed 59%

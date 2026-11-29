@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Avalonia host, published as Native AOT trimmed (CLAUDE.md rule 1). -->
+  <!-- Avalonia host, published as a trimmed Native AOT program (CLAUDE.md rule 5). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -12,7 +12,8 @@
     <PublishAot>true</PublishAot>
     <TrimMode>full</TrimMode>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- The package has no symbols; the release workflow keeps them apart. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- Windows .exe / taskbar icon. -->
@@ -44,47 +45,18 @@
     <ProjectReference Include="..\RSS_II_RGB.Windows\RSS_II_RGB.Windows.csproj" />
   </ItemGroup>
 
-  <!--
-    The SensorsHost is a separate non-AOT process (not referenced — it must NOT be
-    linked into the AOT app). Build it and copy its FULL output (incl. the managed
-    .dll) into a sensorshost\ subfolder next to the app, where SensorService finds it.
-  -->
-  <Target Name="BuildAndCopySensorsHost" AfterTargets="Build;Publish">
-    <MSBuild Projects="..\RSS_II_RGB.SensorsHost\RSS_II_RGB.SensorsHost.csproj"
-             Targets="Build" Properties="Configuration=$(Configuration)"
-             RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishAot;PublishTrimmed;PublishSingleFile" />
+  <!-- Separate non-AOT processes: audio and metrics, and GIF decoding. SensorService and GifImporter start them. -->
+  <ItemGroup>
+    <HelperProgram Include="..\RSS_II_RGB.SensorsHost\RSS_II_RGB.SensorsHost.csproj" Folder="$(SensorsHostFolder)" />
+    <HelperProgram Include="..\RSS_II_RGB.GifBakeHost\RSS_II_RGB.GifBakeHost.csproj" Folder="$(GifBakeHostFolder)" />
+  </ItemGroup>
+  <!-- Those of the native libraries alone are larger than everything else. -->
+  <Target Name="PublishNoSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <_SensorsHostFiles Include="..\RSS_II_RGB.SensorsHost\bin\$(Configuration)\net10.0-windows\**\*.*" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
     </ItemGroup>
-    <Copy SourceFiles="@(_SensorsHostFiles)"
-          DestinationFolder="$(OutDir)sensorshost\%(RecursiveDir)"
-          SkipUnchangedFiles="true" />
-    <Copy Condition="'$(PublishDir)' != ''"
-          SourceFiles="@(_SensorsHostFiles)"
-          DestinationFolder="$(PublishDir)sensorshost\%(RecursiveDir)"
-          SkipUnchangedFiles="true" />
   </Target>
 
-  <!--
-    The GifBakeHost is a second non-AOT process (also not referenced — Magick.NET must
-    NOT be linked into the AOT app). Build it and copy its FULL output (incl. the
-    native image libs) into a gifbakehost\ subfolder next to the app, where
-    GifImporter finds it.
-  -->
-  <Target Name="BuildAndCopyGifBakeHost" AfterTargets="Build;Publish">
-    <MSBuild Projects="..\RSS_II_RGB.GifBakeHost\RSS_II_RGB.GifBakeHost.csproj"
-             Targets="Build" Properties="Configuration=$(Configuration)"
-             RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishAot;PublishTrimmed;PublishSingleFile" />
-    <ItemGroup>
-      <_GifBakeHostFiles Include="..\RSS_II_RGB.GifBakeHost\bin\$(Configuration)\net10.0-windows\**\*.*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_GifBakeHostFiles)"
-          DestinationFolder="$(OutDir)gifbakehost\%(RecursiveDir)"
-          SkipUnchangedFiles="true" />
-    <Copy Condition="'$(PublishDir)' != ''"
-          SourceFiles="@(_GifBakeHostFiles)"
-          DestinationFolder="$(PublishDir)gifbakehost\%(RecursiveDir)"
-          SkipUnchangedFiles="true" />
-  </Target>
+  <Import Project="..\HelperPrograms.targets" />
 
 </Project>

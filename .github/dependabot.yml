@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      # Released together.
+      avalonia:
+        patterns: ["Avalonia*"]
+    ignore:
+      # The stack is Avalonia 12 (CLAUDE.md).
+      - dependency-name: "Avalonia*"
+        update-types: ["version-update:semver-major"]

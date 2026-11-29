@@ -9,7 +9,6 @@ using RSS_II_RGB.Core.Layout;
 using RSS_II_RGB.Core.Logging;
 using RSS_II_RGB.Core.Rendering;
 using RSS_II_RGB.Core.Sensors;
-using RSS_II_RGB.Windows;
 
 namespace RSS_II_RGB.App;
 
@@ -20,7 +19,7 @@ namespace RSS_II_RGB.App;
 /// </summary>
 internal sealed class KeyboardController : IAsyncDisposable
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(2);
     // Left running when the app ends, so the keys do not stay at the last frame.
     private static readonly HardwareEffect ExitEffect = new(HardwareEffectKind.ColorCycle, Rgb.Black);
     private static readonly TimeSpan MaxRetryInterval = TimeSpan.FromSeconds(30);
@@ -30,10 +29,14 @@ internal sealed class KeyboardController : IAsyncDisposable
 
     private readonly ILogSink _log;
     private readonly FailureLog _failures;
-    private readonly RetryBackoff _retry = new(PollInterval, MaxRetryInterval);
+    private readonly RetryBackoff _retry;
     private readonly SensorState _sensors;
+    private readonly IKeyboardDeviceFactory _factory;
+    private readonly Func<KeyboardProfile, IKeyboardHook> _createHook;
+    private readonly IConsoleSession _session;
+    private readonly TimeSpan _pollInterval;
     private IKeyboardDevice? _device;
-    private Win32KeyboardHook? _hook; // under _hookGate
+    private IKeyboardHook? _hook; // under _hookGate
     private readonly SemaphoreSlim _hookGate = new(1, 1);
     private volatile RenderEngine? _engine;
     private CancellationTokenSource? _engineCts;
@@ -46,6 +49,7 @@ internal sealed class KeyboardController : IAsyncDisposable
     private Task? _lifecycleTask;
     private volatile bool _connected;
     private volatile bool _inUse;
+    private volatile bool _otherSession;
 
     // What the layers are built from. Changed and turned into layers under one lock, so a rebuild never sees half
     // of a change and never replaces the layers of a newer one.
@@ -55,14 +59,22 @@ internal sealed class KeyboardController : IAsyncDisposable
     private KeyboardProfile _profile = ScopeIILayout.Profile;
     private KbAnim? _gifAnim; // the imported GIF animation played by EffectChoice.Gif
 
-    public KeyboardController(ILogSink log, SensorState sensors)
+    public KeyboardController(ILogSink log, SensorState sensors, IKeyboardDeviceFactory factory,
+                              Func<KeyboardProfile, IKeyboardHook> createHook, IConsoleSession session,
+                              TimeSpan? pollInterval = null)
     {
+        _factory = factory;
+        _createHook = createHook;
+        _session = session;
+        _pollInterval = pollInterval ?? DefaultPollInterval;
+        _retry = new RetryBackoff(_pollInterval, MaxRetryInterval);
         _log = log;
         _failures = new FailureLog(log);
         _sensors = sensors;
     }
 
     public bool IsRunning { get; private set; }
+    public string Model { get; private set; } = "";
     public string Firmware { get; private set; } = "";
     public int LayoutId { get; private set; } = -1;
     public IReadOnlyList<Zone> Zones => _zones;
@@ -72,6 +84,9 @@ internal sealed class KeyboardController : IAsyncDisposable
 
     /// <summary>True while a keyboard is there but another program holds it.</summary>
     public bool IsInUse => _inUse;
+
+    /// <summary>True while another logon session is at the computer, whose app drives the keyboard.</summary>
+    public bool IsOtherSession => _otherSession;
 
     /// <summary>Raised (on a background thread) whenever the connection state changes.</summary>
     public event Action? StateChanged;
@@ -123,7 +138,7 @@ internal sealed class KeyboardController : IAsyncDisposable
             {
                 _log.Log(LogLevel.Error, "Keyboard lifecycle failed; restarting it.", failure);
                 StateChanged?.Invoke();
-                await DelaySafe(PollInterval, ct).ConfigureAwait(false);
+                await DelaySafe(_pollInterval, ct).ConfigureAwait(false);
             }
         }
     }
@@ -131,15 +146,27 @@ internal sealed class KeyboardController : IAsyncDisposable
     // Detect → drive → (on loss) tear down → wait → retry, until disposed.
     private async Task RunLifecycleAsync(CancellationToken ct)
     {
-        var factory = new Win32KeyboardDeviceFactory();
-
         while (!ct.IsCancellationRequested)
         {
+            bool otherSession = !_session.IsActive;
+            if (otherSession != _otherSession)
+            {
+                _otherSession = otherSession;
+                _log.Log(LogLevel.Info, otherSession ? "Another session is at the computer; leaving the keyboard to it." : "This session is at the computer again.");
+                StateChanged?.Invoke();
+            }
+            if (otherSession)
+            {
+                _retry.Reset();
+                await DelaySafe(_pollInterval, ct).ConfigureAwait(false);
+                continue;
+            }
+
             IKeyboardDevice? device = null;
             bool inUse = false;
             try
             {
-                device = await factory.FindAsync(ct).ConfigureAwait(false);
+                device = await _factory.FindAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -164,7 +191,7 @@ internal sealed class KeyboardController : IAsyncDisposable
             if (device is null)
             {
                 _retry.Reset(); // the next keyboard to appear is a new one
-                await DelaySafe(PollInterval, ct).ConfigureAwait(false); // sleep, then re-detect
+                await DelaySafe(_pollInterval, ct).ConfigureAwait(false); // sleep, then re-detect
                 continue;
             }
 
@@ -174,6 +201,7 @@ internal sealed class KeyboardController : IAsyncDisposable
                 _device = device;
                 _profile = device.Profile;
 
+                Model = device.Info.Model;
                 Firmware = device.Info.FirmwareVersion;
                 LayoutId = device.Info.LayoutId;
 
@@ -188,11 +216,12 @@ internal sealed class KeyboardController : IAsyncDisposable
                     Rebuild();
                 }
                 _engineTask = Task.Run(() => engine.RunAsync(engineCt));
+                _ = LeaveWithSessionAsync(_engineCts);
                 await UpdateHookAsync().ConfigureAwait(false);
 
                 _connected = true;
                 connectedAt = Environment.TickCount64;
-                _log.Log(LogLevel.Info, $"Connected. Firmware {Firmware}, layout {LayoutId} ({_profile.Name}).");
+                _log.Log(LogLevel.Info, $"Connected. {Model}, firmware {Firmware}, layout {LayoutId} ({_profile.Name}).");
                 StateChanged?.Invoke();
 
                 // The engine task completes when the device is lost (write failed) or
@@ -207,7 +236,7 @@ internal sealed class KeyboardController : IAsyncDisposable
                 _failures.Report(LogLevel.Error, "Keyboard connection failed.", ex);
             }
 
-            await TeardownConnectionAsync(leaving: ct.IsCancellationRequested).ConfigureAwait(false);
+            await TeardownConnectionAsync(leaving: ct.IsCancellationRequested || !_session.IsActive).ConfigureAwait(false);
 
             if (ct.IsCancellationRequested)
             {
@@ -216,11 +245,15 @@ internal sealed class KeyboardController : IAsyncDisposable
 
             bool wasConnected = _connected;
             _connected = false;
+            Model = "";
             Firmware = "";
             LayoutId = -1;
             if (wasConnected)
             {
-                _log.Log(LogLevel.Warning, "Keyboard disconnected — searching…");
+                if (_session.IsActive)
+                {
+                    _log.Log(LogLevel.Warning, "Keyboard disconnected — searching…");
+                }
                 StateChanged?.Invoke();
                 if (Environment.TickCount64 - connectedAt >= StableConnection.TotalMilliseconds)
                 {
@@ -230,6 +263,24 @@ internal sealed class KeyboardController : IAsyncDisposable
             }
 
             await DelaySafe(_retry.Next(), ct).ConfigureAwait(false);
+        }
+    }
+
+    // Ends the connection when another session comes to the computer.
+    private async Task LeaveWithSessionAsync(CancellationTokenSource connection)
+    {
+        try
+        {
+            CancellationToken ct = connection.Token;
+            while (_session.IsActive)
+            {
+                await Task.Delay(_pollInterval, ct).ConfigureAwait(false);
+            }
+            connection.Cancel();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The connection has ended.
         }
     }
 
@@ -275,7 +326,7 @@ internal sealed class KeyboardController : IAsyncDisposable
 
             if (wanted && _hook is null)
             {
-                var hook = new Win32KeyboardHook(_profile, _log);
+                IKeyboardHook hook = _createHook(_profile);
                 hook.KeyChanged += OnKey;
                 try
                 {
@@ -293,7 +344,7 @@ internal sealed class KeyboardController : IAsyncDisposable
             }
             else if (!wanted && _hook is not null)
             {
-                Win32KeyboardHook hook = _hook;
+                IKeyboardHook hook = _hook;
                 _hook = null;
                 hook.KeyChanged -= OnKey;
                 await hook.DisposeAsync().ConfigureAwait(false);

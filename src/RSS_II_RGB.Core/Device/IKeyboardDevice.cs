@@ -3,8 +3,8 @@ using RSS_II_RGB.Core.Rendering;
 
 namespace RSS_II_RGB.Core.Device;
 
-/// <summary>Firmware identity read back from the keyboard.</summary>
-public readonly record struct DeviceInfo(string FirmwareVersion, int LayoutId);
+/// <summary>What the keyboard is: its model's name, and what its firmware reports.</summary>
+public readonly record struct DeviceInfo(string Model, string FirmwareVersion, int LayoutId);
 
 /// <summary>A firmware (hardware) lighting mode — runs on after the app closes.</summary>
 public enum HardwareEffectKind : byte
@@ -18,8 +18,8 @@ public enum HardwareEffectKind : byte
 public readonly record struct HardwareEffect(HardwareEffectKind Kind, Rgb Color, byte Speed = 30, byte Brightness = 100);
 
 /// <summary>
-/// A connected keyboard we can drive. The single platform seam for LED output
-/// (CLAUDE.md rule 4) — the only implementation lives in the Windows project.
+/// A connected keyboard we can drive: the platform seam for LED output
+/// (CLAUDE.md rule 4).
 /// </summary>
 public interface IKeyboardDevice : IAsyncDisposable
 {

@@ -11,8 +11,11 @@ public interface IStartupManager
     /// <summary>True on platforms where auto-start is available.</summary>
     bool IsSupported { get; }
 
-    /// <summary>True if the app is currently registered to start with the OS.</summary>
+    /// <summary>True if this copy of the app starts with the OS.</summary>
     bool IsEnabled();
+
+    /// <summary>Point a registration whose program is gone at this copy: the app's folder was moved.</summary>
+    void Repair();
 
     /// <summary>Register or unregister auto-start. Best effort; re-query with <see cref="IsEnabled"/>.</summary>
     void SetEnabled(bool enabled);

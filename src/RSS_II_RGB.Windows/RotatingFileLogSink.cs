@@ -1,4 +1,5 @@
 using System.Text;
+using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.Windows;
@@ -23,7 +24,7 @@ public sealed class RotatingFileLogSink : ILogSink, IDisposable
 
     public RotatingFileLogSink(string component) : this(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        WindowsConstants.AppDataFolder, WindowsConstants.LogFolder, component), WindowsConstants.LogMaxBytes)
+        CoreConstants.AppFolderName, WindowsConstants.LogFolder, component), WindowsConstants.LogMaxBytes)
     {
     }
 

@@ -30,7 +30,7 @@
 | G7 | 鍵盤 hook 與 scan code | 7 | Medium | Win32KeyboardHook、ScancodeResolver |
 | G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
 | G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImporter、GifCropWindow、GifBakeHost、KbAnim |
-| G10 | 建置、發佈與 CI | 22 | Medium | release.yml、csproj、build.ps1 |
+| G10 | 建置、發佈與 CI | 23 | Medium | release.yml、csproj、build.ps1 |
 | G11 | App UI 與平台服務其餘項 | 12 | High | Program、TrayIconManager、L、Win32StartupManager |
 
 ## G1 — 關機與生命週期
@@ -187,42 +187,43 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-01 | Medium | Workflow 層級 `contents: write`，`build-test` 也拿到寫入 token（還被 checkout 持久化進 `.git/config`） | Code | Open |  |  |
-| F-02 | Medium | Actions 以可變 tag 釘選，包含持有寫入權限的第三方 `softprops/action-gh-release` | Code | Open |  |  |
+| F-01 | Medium | Workflow 層級 `contents: write`，`build-test` 也拿到寫入 token（還被 checkout 持久化進 `.git/config`） | Code | Fixed |  | [G10-BUILD-2026-11-29] workflow 尚未在 GitHub 上跑過 |
+| F-02 | Medium | Actions 以可變 tag 釘選，包含持有寫入權限的第三方 `softprops/action-gh-release` | Code | Fixed |  | [G10-BUILD-2026-11-29] SHA 釘選＋Dependabot；release 改用內建 `gh`，不再有第三方 action |
 | F-03 | Medium | 發佈包帶了 Magick.NET 8 個平台的原生庫，約 212 MB 是無用的 | Code | Fixed |  | [G9-GIF-2026-11-29] 隨 X-01 一併修好：`dist` 約 270 → 69 MB |
-| F-04 | Medium | AOT／trim 警告沒有任何把關 | Code | Open |  |  |
-| F-05 | Medium | App 自己的 restore 不涵蓋 helper | Code | Open |  |  |
-| F-06 | Medium | Helper 複製 glob 寫死子專案輸出路徑 | Code | Open |  |  |
-| F-07 | Low | Copy 只增不刪＋`dist\` 預設不清 → 過期檔案累積（實證 | Code | Open |  |  |
-| F-08 | Low | CI zip 不移除 `.pdb`，也不驗證包內容 | Code | Open |  |  |
-| F-10 | Low | `release` job 的 `if` 擋不住「在 tag 上手動 dispatch」，與註解不符 | Code | Open |  |  |
-| F-11 | Low | 發佈包沒有附 LICENSE／第三方授權聲明（Magick.NET／ImageMagick Apache‑2.0 等） | Partial | Open |  |  |
-| F-12 | Low | 沒有版本號注入，所有 release 的檔案版本都是 1.0.0.0 | Partial | Open |  |  |
-| F-13 | Low | 工具鏈與相依性未釘選（無 `global.json`、`10.0.x`、`windows-latest`、無 lock file、NuGetAudit 不擋） | Code | Open |  | 本次新增 `global.json` 只選 MTP runner，未釘 SDK |
+| F-04 | Medium | AOT／trim 警告沒有任何把關 | Code | Fixed |  | [G10-BUILD-2026-11-29] IL 警告視為錯誤，build 與 ILC 兩端都驗證；觸發時機維持原樣（只有 tag 與手動） |
+| F-05 | Medium | App 自己的 restore 不涵蓋 helper | Code | Fixed |  | [G10-BUILD-2026-11-29] 全新 clone：修正前 NETSDK1004，修正後成功 |
+| F-06 | Medium | Helper 複製 glob 寫死子專案輸出路徑 | Code | Fixed |  | [G10-BUILD-2026-11-29] 五種輸出配置驗證；缺 helper 會失敗 |
+| F-07 | Low | Copy 只增不刪＋`dist\` 預設不清 → 過期檔案累積（實證 | Code | Fixed |  | [G10-BUILD-2026-11-29] |
+| F-08 | Low | CI zip 不移除 `.pdb`，也不驗證包內容 | Code | Fixed |  | [G10-BUILD-2026-11-29] `tools/package.ps1`；`.pdb` 另存 artifact |
+| F-10 | Low | `release` job 的 `if` 擋不住「在 tag 上手動 dispatch」，與註解不符 | Code | Fixed |  | [G10-BUILD-2026-11-29] |
+| F-11 | Low | 發佈包沒有附 LICENSE／第三方授權聲明（Magick.NET／ImageMagick Apache‑2.0 等） | Code | Fixed |  | [G10-BUILD-2026-11-29] 打包時由實際套件產生 THIRD-PARTY-NOTICES |
+| F-12 | Low | 沒有版本號注入，所有 release 的檔案版本都是 1.0.0.0 | Code | Fixed |  | [G10-BUILD-2026-11-29] 版本取自日期 tag（`v20260617-v2` → 2026.6.17.2） |
+| F-13 | Low | 工具鏈與相依性未釘選（無 `global.json`、`10.0.x`、`windows-latest`、無 lock file、NuGetAudit 不擋） | Code | Fixed |  | [G10-BUILD-2026-11-29] 釘 SDK、NU1903／NU1904 視為錯誤、Dependabot。不用 lock file：ILCompiler 版本跟著 SDK 修補版變動 |
 | F-14 | Low | 文件漂移 | Code | Fixed |  | Avalonia 12.2.0 已升級、`tools/CLAUDE.md` 指標已移除 [ENV-REFRESH-2026-11-29] |
-| F-15 | Low | `${{ github.ref_name }}` 直接插值進 pwsh 指令（script injection 樣式） | Code | Open |  |  |
-| F-16 | Low | `build.ps1` | Code | Open |  |  |
-| F-17 | Low | `update_vendors.ps1` 追蹤未釘選的 `master` | Partial | Open |  |  |
-| X-02 | Low | `global.json` 未釘選 SDK：本機同時裝有 11.0.100 與 10.0.404，建置會選 11，CI 用 10.0.x | Code | Open |  | 環境整頓時新發現；與 F-13 一起處理 |
-| F-18 | Nit | `AfterTargets="Build | Unverified | Open |  |  |
-| F-20 | Nit | Helper 子目錄／exe 名稱在 csproj、build.ps1、C# 四處重複（規則 7，build 那一側） | Partial | Open |  |  |
-| F-21 | Nit | csproj／腳本註解過期或規則編號錯誤 | Partial | Open |  | 註解檢查 baseline 的 5 行中有 2 行在 SensorsHost.csproj |
-| F-22 | Nit | AOT App 設了 `BuiltInComInteropSupport=true`（待驗證是否為無效開關） | Unverified | Open |  |  |
-| F-23 | Nit | CI 與 repo 衛生小項（無 `concurrency`／`timeout-minutes`、測試結果不上傳、`.claude/` 未忽略） | Partial | Open |  |  |
+| F-15 | Low | `${{ github.ref_name }}` 直接插值進 pwsh 指令（script injection 樣式） | Code | Fixed |  | [G10-BUILD-2026-11-29] |
+| F-16 | Low | `build.ps1` | Code | Fixed |  | [G10-BUILD-2026-11-29] `-SkipRestore` 已移除 |
+| F-17 | Low | `update_vendors.ps1` 追蹤未釘選的 `master` | Code | Fixed |  | [G10-BUILD-2026-11-29] 釘在目前的 commit 4306603a |
+| X-02 | Low | `global.json` 未釘選 SDK：本機同時裝有 11.0.100 與 10.0.404，建置會選 11，CI 用 10.0.x | Code | Fixed |  | [G10-BUILD-2026-11-29] 10.0.404，rollForward latestFeature |
+| F-18 | Nit | `AfterTargets="Build | Code | Fixed |  | [G10-BUILD-2026-11-29] SDK 10 的一般 build 不再產生 publish 內容 |
+| F-20 | Nit | Helper 子目錄／exe 名稱在 csproj、build.ps1、C# 四處重複（規則 7，build 那一側） | Code | Fixed |  | [G10-BUILD-2026-11-29] csproj 端兩個屬性，其餘由打包檢查把關 |
+| F-21 | Nit | csproj／腳本註解過期或規則編號錯誤 | Code | Fixed |  | [G10-BUILD-2026-11-29] |
+| F-22 | Nit | AOT App 設了 `BuiltInComInteropSupport=true`（待驗證是否為無效開關） | Code | Fixed |  | [G10-BUILD-2026-11-29] 移除後 AOT 發佈、檔案對話框與系統匣驗證正常 |
+| F-23 | Nit | CI 與 repo 衛生小項（無 `concurrency`／`timeout-minutes`、測試結果不上傳、`.claude/` 未忽略） | Code | Fixed |  | [G10-BUILD-2026-11-29] coverlet 先前已移除 |
+| X-08 | Low | `build.cmd` 帶參數時以目前資料夾為根（`shift` 會移動 `%0`）；從別處執行時 SDK 不依 `global.json` | Code | Fixed |  | [G10-BUILD-2026-11-29] 驗證 F-16 時發現 |
 
 ## G11 — App UI 與平台服務其餘項
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| E-12 | Low | 規則 7 | Partial | Open |  | AppConstants / CoreConstants / WindowsConstants 註解寫 rule 8，實為 rule 7 |
-| E-13 | Low | 規則 4 | Code | Open |  |  |
-| E-15 | Low | Single instance | Code | Open |  |  |
-| E-16 | Low | 每個 session 一個 Mutex，多個登入 session 會同時驅動同一把鍵盤 | Code | Open |  |  |
-| E-17 | Low | 開機自啟只檢查值是否存在，exe 搬移後或在工作管理員停用後 UI 仍顯示「已啟用」 | Code | Open |  |  |
-| E-21 | Low | 可同時開多個 Zone Editor，各自持有 zone 副本，彼此覆寫 | Code | Open |  |  |
-| E-23 | Low | 規則 3 | Partial | Open |  |  |
-| E-24 | Nit | 在地化缺口 | Code | Open |  | 與 D-10 相關 |
-| E-25 | Nit | 以 `--minimized` 啟動時，視窗會先顯示再隱藏（閃一下） | Code | Open |  |  |
-| X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試 | Code | Open |  | App 測試專案已建立（G2）；其餘需先做 E-13 的注入 |
+| E-12 | Low | 規則 7 | Code | Fixed |  | [G11-UI-2026-11-29] |
+| E-13 | Low | 規則 4 | Code | Fixed |  | [G11-UI-2026-11-29] |
+| E-15 | Low | Single instance | Code | Fixed |  | [G11-UI-2026-11-29] 啟動期間第二次啟動：修正前 12 次漏 11 次，修正後 0 次 |
+| E-16 | Low | 每個 session 一個 Mutex，多個登入 session 會同時驅動同一把鍵盤 | Code | Fixed |  | [G11-UI-2026-11-29] 非 console session 讓出鍵盤；兩個實際登入的 session 未測 |
+| E-17 | Low | 開機自啟只檢查值是否存在，exe 搬移後或在工作管理員停用後 UI 仍顯示「已啟用」 | Code | Fixed |  | [G11-UI-2026-11-29] 目標檔案已不存在才自動改指向；其他副本的登錄不動 |
+| E-21 | Low | 可同時開多個 Zone Editor，各自持有 zone 副本，彼此覆寫 | Code | Fixed |  | [G11-UI-2026-11-29] |
+| E-23 | Low | 規則 3 | Code | Won't fix |  | [G11-UI-2026-11-29] 剩下兩處刻意同步：設定檔在第一個視窗前讀取，非同步會先顯示預設值並可能被存回；日誌同步寫入，當機前最後一行才留得住。其餘先前各組已改 |
+| E-24 | Nit | 在地化缺口 | Code | Fixed |  | [G11-UI-2026-11-29] |
+| E-25 | Nit | 以 `--minimized` 啟動時，視窗會先顯示再隱藏（閃一下） | Code | Fixed |  | [G11-UI-2026-11-29] 修正前視窗可見 175 ms，修正後 0 |
+| X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試 | Code | Fixed |  | [G11-UI-2026-11-29] controller、hook、關機清理；刻意改壞的五種版本都會被測試抓到 |
 | X-06 | High | Avalonia 12.2 升級後沒有系統匣圖示：縮到系統匣後無法叫回或結束 | Code+HW | Fixed |  | [TRAY-ICON-2026-11-29] 由使用者回報；升級造成的迴歸 |
 | X-07 | Low | 主視窗內容很長但看不出可以捲動（預設只見約 59%） | Code+HW | Fixed |  | [UI-LENGTH-2026-11-29] 由使用者提出；設定跟著選項顯示、捲軸常駐、底部提示 |

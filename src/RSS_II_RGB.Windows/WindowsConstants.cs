@@ -1,7 +1,7 @@
 namespace RSS_II_RGB.Windows;
 
 /// <summary>
-/// Centralised magic values for the Windows platform project (CLAUDE.md rule 8).
+/// Centralised magic values for the Windows platform project (CLAUDE.md rule 7).
 /// Native DLL names, device identifiers, and Win32 flags — the only place these live.
 /// </summary>
 internal static class WindowsConstants
@@ -16,7 +16,7 @@ internal static class WindowsConstants
     // Scope II RX is hardware-verified. Scope II (NX switches) shares the layouts and the Direct protocol
     // (vendor/openrgb routes both through one code path), so it is supported but untested on hardware.
     public const ushort AsusVendorId = 0x0B05;
-    public static ReadOnlySpan<ushort> ProductIds => [0x1AB5 /* Scope II RX */, 0x1AB3 /* Scope II */];
+    public static IReadOnlyList<(ushort Id, string Model)> Products { get; } = [(0x1AB5, "Scope II RX"), (0x1AB3, "Scope II")];
     public const ushort ControlUsagePage = 0xFF00;
     public const ushort ControlUsage = 0x0001;
 
@@ -44,12 +44,18 @@ internal static class WindowsConstants
     public const int ERROR_SHARING_VIOLATION = 32;
 
     // Logs: %LOCALAPPDATA%\RSS_II_RGB\Logs\<component>\rss[.N].log
-    public const string AppDataFolder = "RSS_II_RGB";
     public const string LogFolder = "Logs";
     public const string LogBaseName = "rss";
     public const string LogExtension = ".log";
     public const long LogMaxBytes = 8 * 1024 * 1024;
     public const int LogRotateRetryFraction = 128; // a failed rotation is tried again after this part of the size
+
+    // Auto-start. Explorer keeps beside it which entries the user turned off: the lowest bit of the first byte.
+    public const string RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    public const string RunApprovalKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+    // What WTSGetActiveConsoleSessionId answers while the console changes hands.
+    public const uint NoConsoleSession = 0xFFFFFFFF;
 
     // How often the hook thread looks whether its hook still lives, and how much newer than the hook's last event the
     // last input has to be for doubt.

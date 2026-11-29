@@ -4,7 +4,7 @@
         x:Class="RSS_II_RGB.App.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/Mainicon.ico"
-        Title="Strix Scope II RGB"
+        Title="{x:Static vm:AppConstants.AppTitle}"
         Width="540" Height="680"
         MinWidth="460" MinHeight="420"
         CanResize="True"
@@ -23,7 +23,7 @@
     <Panel>
         <ScrollViewer x:Name="Scroller" AllowAutoHide="False" ScrollChanged="OnScrollChanged">
             <StackPanel Margin="22" Spacing="14">
-                <TextBlock Text="Strix Scope II RGB" FontSize="20" FontWeight="Bold"/>
+                <TextBlock Text="{x:Static vm:AppConstants.AppTitle}" FontSize="20" FontWeight="Bold"/>
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Opacity="0.8"/>
 
                 <TextBlock Text="{x:Static vm:L.EffectLabel}" FontWeight="SemiBold"/>

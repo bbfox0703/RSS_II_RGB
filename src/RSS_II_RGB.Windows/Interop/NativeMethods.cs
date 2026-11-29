@@ -72,6 +72,9 @@ internal static partial class NativeMethods
     public static partial SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode,
         nint securityAttributes, uint creationDisposition, uint flagsAndAttributes, nint templateFile);
 
+    [LibraryImport(WindowsConstants.Kernel32)]
+    public static partial uint WTSGetActiveConsoleSessionId();
+
     [LibraryImport(WindowsConstants.Hid)]
     [return: MarshalAs(UnmanagedType.U1)] // BOOLEAN, one byte
     public static partial bool HidD_GetPreparsedData(SafeFileHandle device, out nint preparsedData);

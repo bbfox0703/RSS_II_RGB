@@ -305,7 +305,7 @@ public class RenderRobustnessTests
 
         public Task ApplyHardwareEffectAsync(HardwareEffect effect, CancellationToken ct = default) => Task.CompletedTask;
 
-        public DeviceInfo Info => new("", -1);
+        public DeviceInfo Info => new("", "", -1);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

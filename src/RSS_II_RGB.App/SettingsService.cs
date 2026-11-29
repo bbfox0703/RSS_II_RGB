@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.App;
@@ -25,7 +26,7 @@ internal sealed class SettingsService : IAsyncDisposable
 
     public SettingsService(ILogSink log) : this(log, Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        AppConstants.AppFolderName, AppConstants.SettingsFileName))
+        CoreConstants.AppFolderName, AppConstants.SettingsFileName))
     {
     }
 

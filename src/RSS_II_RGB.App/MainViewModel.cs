@@ -247,7 +247,8 @@ internal sealed partial class MainViewModel : ObservableObject
     {
         IsConnected = _controller.IsConnected;
         StatusText = _controller.IsConnected
-            ? string.Format(CultureInfo.InvariantCulture, L.StatusConnectedFormat, _controller.Firmware)
+            ? string.Format(CultureInfo.InvariantCulture, L.StatusConnectedFormat, _controller.Model, _controller.Firmware)
+            : _controller.IsOtherSession ? L.StatusOtherSession
             : _controller.IsInUse ? L.StatusInUse : L.StatusSearching;
     });
 

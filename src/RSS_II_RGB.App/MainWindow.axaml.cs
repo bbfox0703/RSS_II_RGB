@@ -6,6 +6,8 @@ namespace RSS_II_RGB.App;
 
 public partial class MainWindow : Window
 {
+    private ZoneEditorWindow? _zoneEditor;
+
     public MainWindow() => InitializeComponent();
 
     // Raised for a change of the content or of the window's size as well.
@@ -19,8 +21,16 @@ public partial class MainWindow : Window
     {
         if (DataContext is MainViewModel vm)
         {
-            var editor = new ZoneEditorWindow { DataContext = new ZoneEditorViewModel(vm.Controller, vm.Settings) };
-            editor.Show(this);
+            // One at a time: each edits a copy of the zones, and the last one to write would win.
+            if (_zoneEditor is { } open)
+            {
+                open.WindowState = WindowState.Normal;
+                open.Activate();
+                return;
+            }
+            _zoneEditor = new ZoneEditorWindow { DataContext = new ZoneEditorViewModel(vm.Controller, vm.Settings) };
+            _zoneEditor.Closed += (_, _) => _zoneEditor = null;
+            _zoneEditor.Show(this);
         }
     }
 

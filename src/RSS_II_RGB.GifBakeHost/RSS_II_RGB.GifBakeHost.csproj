@@ -5,8 +5,7 @@
     the keyboard grid, writing a tiny .kbanim that the AOT main app plays back. The
     reflection-heavy / native image library (Magick.NET) is deliberately isolated
     here, OUT of the AOT main app (CLAUDE.md rule 5). Mirrors RSS_II_RGB.SensorsHost.
-    Built and copied next to the app by a target in RSS_II_RGB.App.csproj — it is
-    intentionally NOT a ProjectReference of the app. Intentionally NOT AOT.
+    Built and copied next to the app by HelperPrograms.targets. Intentionally NOT AOT.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

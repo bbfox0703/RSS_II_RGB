@@ -1,0 +1,34 @@
+<Project>
+
+  <!-- Folder of each helper beside the app. AppConstants and tools/package.ps1 name them too. -->
+  <PropertyGroup>
+    <SensorsHostFolder>sensorshost</SensorsHostFolder>
+    <GifBakeHostFolder>gifbakehost</GifBakeHostFolder>
+  </PropertyGroup>
+
+  <!-- A trim or AOT warning means code that fails at run time; NU1903 and NU1904 mean a package with a serious advisory. -->
+  <PropertyGroup>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904;IL2026;IL2045;IL2046;IL2055;IL2057;IL2058;IL2059;IL2060;IL2062;IL2065;IL2066;IL2067;IL2069;IL2070;IL2072;IL2075;IL2077;IL2080;IL2087;IL2090;IL2091;IL2093;IL2094;IL2095;IL2104;IL2110;IL2111;IL2121;IL3000;IL3001;IL3002;IL3050;IL3051;IL3052;IL3053;IL3054</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!--
+    The release workflow sets ReleaseTag. A version part holds at most 65535, so the date of a vYYYYMMDD tag becomes
+    three parts and an optional -vN the fourth; the tag itself is the product version.
+  -->
+  <PropertyGroup>
+    <ReleaseTagPattern>^v(\d{4})(?:0(\d)|(1\d))(?:0(\d)|([123]\d))(?:-?v(\d+))?$</ReleaseTagPattern>
+    <ReleaseTagIsValid>$([System.Text.RegularExpressions.Regex]::IsMatch($(ReleaseTag), $(ReleaseTagPattern)))</ReleaseTagIsValid>
+    <Version>0.0.0-dev</Version>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ReleaseTagIsValid)' == 'True'">
+    <ReleaseVersion>$([System.Text.RegularExpressions.Regex]::Replace($(ReleaseTag), $(ReleaseTagPattern), '$1.$2$3.$4$5.$6'))</ReleaseVersion>
+    <ReleaseVersion Condition="$(ReleaseVersion.EndsWith('.'))">$(ReleaseVersion)0</ReleaseVersion>
+    <Version>$(ReleaseVersion)</Version>
+    <InformationalVersion>$(ReleaseTag)</InformationalVersion>
+  </PropertyGroup>
+
+  <Target Name="CheckReleaseTag" BeforeTargets="PrepareForBuild" Condition="'$(ReleaseTag)' != '' and '$(ReleaseTagIsValid)' != 'True'">
+    <Error Text="Release tag '$(ReleaseTag)' is not vYYYYMMDD, optionally followed by -vN." />
+  </Target>
+
+</Project>

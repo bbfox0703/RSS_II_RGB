@@ -13,22 +13,22 @@ namespace RSS_II_RGB.Windows;
 /// <summary>
 /// Finds a supported Strix Scope II keyboard's vendor control interface (usage
 /// page 0xFF00, interface 1) by walking the HID device interfaces with SetupAPI,
-/// and opens it. See <see cref="WindowsConstants.ProductIdTokens"/> for the PIDs.
+/// and opens it. See <see cref="WindowsConstants.Products"/> for the PIDs.
 /// </summary>
 public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
 {
     private static readonly string VendorToken = $"vid_{WindowsConstants.AsusVendorId:x4}";
-    private static readonly string[] ProductTokens =
-        Array.ConvertAll(WindowsConstants.ProductIds.ToArray(), static id => $"pid_{id:x4}");
+    private static readonly (string Token, string Model)[] Products =
+        WindowsConstants.Products.Select(static p => ($"pid_{p.Id:x4}", p.Model)).ToArray();
 
     public async Task<IKeyboardDevice?> FindAsync(CancellationToken ct = default)
     {
         // The enumeration and the open have no asynchronous form.
-        SafeFileHandle? handle = await Task.Run(Open, ct).ConfigureAwait(false);
-        return handle is null ? null : await Win32KeyboardDevice.CreateAsync(handle, ct).ConfigureAwait(false);
+        (SafeFileHandle Handle, string Model)? found = await Task.Run(Open, ct).ConfigureAwait(false);
+        return found is { } f ? await Win32KeyboardDevice.CreateAsync(f.Handle, f.Model, ct).ConfigureAwait(false) : null;
     }
 
-    private static SafeFileHandle? Open()
+    private static (SafeFileHandle Handle, string Model)? Open()
     {
         string? path = FindControlInterfacePath();
         if (path is null)
@@ -52,7 +52,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
             }
             throw new Win32Exception(error, "Opening the keyboard failed.");
         }
-        return handle;
+        return (handle, ModelOf(path)!);
     }
 
     private static bool IsInUse(int error)
@@ -91,7 +91,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
 
                 // Cheap path-token filter before opening anything.
                 if (!ContainsToken(path, VendorToken) ||
-                    !MatchesAnyProductId(path) ||
+                    ModelOf(path) is null ||
                     !ContainsToken(path, WindowsConstants.ControlInterfaceToken))
                 {
                     continue;
@@ -186,18 +186,9 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
     private static bool ContainsToken(string path, string token)
         => path.Contains(token, StringComparison.OrdinalIgnoreCase);
 
-    // True when the path names any supported keyboard PID.
-    private static bool MatchesAnyProductId(string path)
-    {
-        foreach (string token in ProductTokens)
-        {
-            if (ContainsToken(path, token))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
+    // Null for a path that names no supported keyboard.
+    private static string? ModelOf(string path)
+        => Products.Where(p => ContainsToken(path, p.Token)).Select(p => p.Model).FirstOrDefault();
 }
 
 /// <summary>
@@ -225,14 +216,14 @@ public sealed class Win32KeyboardDevice : IKeyboardDevice
     public DeviceInfo Info { get; }
 
     /// <summary>Takes over the handle, and reads what the keyboard is.</summary>
-    internal static async Task<Win32KeyboardDevice> CreateAsync(SafeFileHandle handle, CancellationToken ct)
+    internal static async Task<Win32KeyboardDevice> CreateAsync(SafeFileHandle handle, string model, CancellationToken ct)
     {
         var stream = new FileStream(handle, FileAccess.ReadWrite, bufferSize: 0, isAsync: true);
         try
         {
             byte[]? version = await QueryAsync(stream, CoreConstants.QueryVersion, ct).ConfigureAwait(false);
             byte[]? layout = await QueryAsync(stream, CoreConstants.QueryLayout, ct).ConfigureAwait(false);
-            return new Win32KeyboardDevice(stream, new DeviceInfo(
+            return new Win32KeyboardDevice(stream, new DeviceInfo(model,
                 version is null ? "unknown" : DeviceQuery.FirmwareVersion(version),
                 layout is null ? -1 : DeviceQuery.LayoutId(layout)));
         }

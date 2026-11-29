@@ -25,6 +25,6 @@ public sealed partial class Win32UiLanguageProvider : IUiLanguageProvider
         return traditional ? AppLanguage.TraditionalChinese : AppLanguage.English;
     }
 
-    [LibraryImport("kernel32.dll")]
+    [LibraryImport(WindowsConstants.Kernel32)]
     private static partial ushort GetUserDefaultUILanguage();
 }

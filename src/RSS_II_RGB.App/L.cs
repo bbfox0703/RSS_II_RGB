@@ -107,10 +107,12 @@ internal static class L
     // ----- Status (main view model) -----
     public static string StatusConnecting => S("Connecting…", "連線中…");
     public static string StatusConnectedFormat =>
-        S("Connected — Scope II RX, firmware {0}", "已連線 — Scope II RX，韌體 {0}");
+        S("Connected — {0}, firmware {1}", "已連線 — {0}，韌體 {1}");
     public static string StatusInUse =>
         S("Keyboard found, but another program is using it (close Armoury Crate / OpenRGB)",
           "找到鍵盤，但正被其他程式使用（請關閉 Armoury Crate / OpenRGB）");
+    public static string StatusOtherSession =>
+        S("Paused — this session is not the one at the computer", "已暫停 — 目前在電腦前的是另一個工作階段");
     public static string StatusSearching =>
         S("Searching for keyboard… (close Armoury Crate / OpenRGB)",
           "搜尋鍵盤中…（請關閉 Armoury Crate / OpenRGB）");
@@ -152,7 +154,7 @@ internal static class L
     {
         AudioZoneMode.Spectrum => S("Spectrum", "頻譜"),
         AudioZoneMode.SolidColor => S("Solid colour", "單色"),
-        AudioZoneMode.SolidRainbow => S("Solid rainbow", "彩虹"),
+        AudioZoneMode.SolidRainbow => S("Solid rainbow", "整區彩虹"),
         _ => a.ToString(),
     };
 
