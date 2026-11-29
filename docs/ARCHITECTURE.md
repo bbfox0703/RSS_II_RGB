@@ -127,8 +127,9 @@ AOT‑trimmed, so they live in **separate non‑AOT processes** — `SensorsHost
 
 ## Sensors: the IPC seam
 
-`SensorsHost` is a small console process the app launches (with a parent‑PID
-watchdog so it never orphans). It hosts pluggable providers:
+`SensorsHost` is a small console process the app launches and keeps running. A job
+object (and the helper's own watch on the app's PID) ends it with the app. It hosts
+pluggable providers:
 
 - `SystemMetricsProvider` — CPU % (`GetSystemTimes`), memory % (`GlobalMemory
   StatusEx`), GPU % and GPU temperature (NVML). No admin required.
@@ -141,14 +142,17 @@ watchdog so it never orphans). It hosts pluggable providers:
   short backoff, re‑reading the (possibly new) default device and sample rate — so
   audio reactivity returns on its own, with no app restart.
 
-It serialises `SensorSample` JSON lines over a named pipe
-(`\\.\pipe\RSS_II_RGB.sensors`). `Windows/NamedPipeSensorFeed` reads and
-reconnects; `App/SensorService` pumps the samples into a thread‑safe
-`Core/Sensors/SensorState` that the sensor effect layers read each frame.
+It writes `SensorSample` JSON lines to a named pipe. `Windows/SensorHelperFeed` is the
+pipe's server: each start of the helper gets a fresh random name, the pipe admits the
+current user, and the connecting process must be the one just started. It starts the
+helper again (with a back‑off) when it ends, hangs or does not connect, and gives up when
+the .NET runtime is missing. `App/SensorService` pumps the samples into a thread‑safe
+`Core/Sensors/SensorState` that the sensor effect layers read each frame; a value that is
+not renewed expires.
 
 ```
 SensorsHost (non-AOT)  --named pipe-->  App (AOT)  -->  SensorState  -->  effect layers  -->  frame
-   NAudio, NVML, Win32                   NamedPipeSensorFeed
+   NAudio, NVML, Win32                   SensorHelperFeed
 ```
 
 ## GIF animation: the bake seam

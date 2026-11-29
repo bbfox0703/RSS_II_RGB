@@ -32,6 +32,14 @@ internal static class WindowsConstants
     // The vendor control collection appears as interface 1 in the device path.
     public const string ControlInterfaceToken = "mi_01";
 
+    // CreateProcess errors that mean there is no such program.
+    public const int ERROR_FILE_NOT_FOUND = 2;
+    public const int ERROR_PATH_NOT_FOUND = 3;
+
+    // Exit codes of the .NET host when the runtime an app needs is not installed.
+    public const int HOST_LIBRARY_MISSING = unchecked((int)0x80008083);
+    public const int HOST_FRAMEWORK_MISSING = unchecked((int)0x80008096);
+
     // CreateFile errors that mean the keyboard is there and somebody else has it.
     public const int ERROR_ACCESS_DENIED = 5;
     public const int ERROR_SHARING_VIOLATION = 32;

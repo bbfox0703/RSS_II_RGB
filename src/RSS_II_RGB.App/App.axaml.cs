@@ -30,7 +30,7 @@ public partial class App : Application
         {
             UnhandledExceptionLog.AttachToUiThread(log);
             var sensors = new SensorState();
-            _sensorService = new SensorService(sensors, log);
+            _sensorService = new SensorService(new SensorHelperFeed(SensorService.HelperStartInfo, log), sensors, log);
             _controller = new KeyboardController(log, sensors);
             _settings = new SettingsService(log);
             var startup = new Win32StartupManager(AppConstants.StartupRegistryValueName, AppConstants.StartMinimizedArg);

@@ -12,6 +12,27 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Sensor pipe and helper, audit group G5 [G5-SENSORS-2026-11-29]
+
+- **Roles turned round (C-07, C-08, C-02):** the app is the pipe's server (`SensorHelperFeed`). Each start of the helper
+  gets a random pipe name, the pipe admits the current user, and the peer must be the process just started.
+- **Supervision (C-01, F-09, C-14):** a helper that ends, hangs (10 s of silence) or does not connect is started again,
+  1 s doubling to 60 s. A missing .NET runtime is named in the log and not retried; both helpers now roll forward to a
+  newer major runtime. A job object ends the helper with the app, and a helper without its app ends by itself.
+- **Data (C-03, C-09, C-21):** values expire (metrics 3 s, audio 0.5 s), an empty sample clears one, every sample is
+  validated, a line is bounded. The kinds have fixed numbers, and app and helper compare a protocol version. `CpuTemp`,
+  which nothing measured, is gone; an old zone that used it becomes Rainbow.
+- **Helper (C-15, C-18, C-19, C-25):** one write per tick, paced by due time; metrics only when they change. NVML is
+  loaded by full path, starts anew after a lasting failure, and reads the GPU that drives a display.
+- **Verified:** 30 tests added, 179 of 179 pass; the feed's run real processes and pipes. Before and after on an isolated
+  AOT copy: a killed helper stayed away, now it is back; a missing runtime gave timeouts for ever, now one clear line.
+  30.2 audio samples and 1.0 of each metric a second (the audit reckoned about 21 of each before). AOT build on the real
+  keyboard: the exit takes 0.5 s and leaves no helper. Real settings byte-identical.
+- **Not reproduced:** C-02. The old client used about 16 ms of CPU in 9 s; the report had inferred a busy wait.
+- **Not verified:** two users' sessions, several GPUs, an old NVIDIA driver, a driver update while running.
+
+-----
+
 ## 2026-11-29 (unreleased) — The tray icon was gone on Avalonia 12 [TRAY-ICON-2026-11-29]
 
 - **Reported by the maintainer:** after closing or minimising the window there was no tray icon, so no way to bring the

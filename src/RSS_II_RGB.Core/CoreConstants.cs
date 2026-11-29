@@ -54,6 +54,13 @@ public static class CoreConstants
     public const string LogComponentSensorsHost = "SensorsHost";
 
     // ----- IPC -----
-    // Named pipe between the main app and the non-AOT SensorsHost helper.
-    public const string SensorPipeName = "RSS_II_RGB.sensors";
+    // The app makes a named pipe with this prefix and a random rest, and passes its name to the SensorsHost helper.
+    public const string SensorPipePrefix = "RSS_II_RGB.sensors.";
+    public const int SensorProtocolVersion = 1;
+    public const int MaxSensorLineBytes = 8192;
+    public const int MaxAudioBands = 256;
+
+    // How long a sensor value is shown without being renewed. Metrics come once a second, audio about 30 times.
+    public const long MetricLifetimeMs = 3000;
+    public const long AudioLifetimeMs = 500;
 }

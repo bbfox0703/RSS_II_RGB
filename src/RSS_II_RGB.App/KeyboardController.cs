@@ -442,11 +442,8 @@ internal sealed class KeyboardController : IAsyncDisposable
             case EffectChoice.Starlight:
                 layers.Add(new StarlightLayer(id, mask, zOrder: baseZ));
                 break;
-            case EffectChoice.CpuTemp:
-                layers.Add(new TempIndicatorLayer(id, _sensors, gpu: false, mask, zOrder: baseZ));
-                break;
             case EffectChoice.GpuTemp:
-                layers.Add(new TempIndicatorLayer(id, _sensors, gpu: true, mask, zOrder: baseZ));
+                layers.Add(new TempIndicatorLayer(id, _sensors, mask, zOrder: baseZ));
                 break;
             case EffectChoice.Gif:
                 // Play the imported animation; show nothing until one is imported.

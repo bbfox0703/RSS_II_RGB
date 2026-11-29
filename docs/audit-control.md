@@ -25,7 +25,7 @@
 | G2 | 設定驗證與崩潰迴圈 | 8 | Medium | MainViewModel、SettingsService、AppSettings、Zone、EffectPrimitives |
 | G3 | 日誌 | 6 | Medium | RotatingFileLogSink、KeyboardController |
 | G4 | Render engine 與 compositor | 15 | Medium | RenderEngine、Compositor、Effects/Layers |
-| G5 | SensorsHost pipe 與 helper 生命週期 | 15 | Medium | SensorService、NamedPipeSensorFeed、SensorState、SensorsHost/Program |
+| G5 | SensorsHost pipe 與 helper 生命週期 | 15 | Medium | SensorService、SensorHelperFeed、SensorState、SensorsHost/Program |
 | G6 | 音訊擷取 | 10 | Medium | AudioProvider |
 | G7 | 鍵盤 hook 與 scan code | 7 | Medium | Win32KeyboardHook、ScancodeResolver |
 | G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
@@ -95,36 +95,36 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| C-01 | Medium | Helper 沒有人監看、也不會被重新啟動 | Code | Open |  |  |
-| C-02 | Medium | Helper 不存在時，client 每輪用 `SpinWait` 半忙碌輪詢 2 秒，常駐耗 CPU（README 支援的「未裝 runtime」設定會永久觸發） | Code | Open |  | 觸發條件比報告窄：exe 不存在時 `Start()` 提早返回；會發生在 helper 已啟動但隨即結束 |
-| C-03 | Medium | `SensorState` 沒有過期機制 | Code | Open |  | `SystemMetricsProvider` 的 NaN 值也不會送出，舊值保留 |
-| C-07 | Medium | 全域固定 pipe 名稱 + 預設 DACL + 不驗證對端 | Code | Open |  |  |
-| C-08 | Low | 多 session 或殘留 helper | Code | Open |  |  |
-| C-09 | Low | Pipe 輸入完全沒有驗證 | Code | Open |  | `values: null` 走到 `Apply` 或 `CopyAudioBands` 會 NRE |
-| C-14 | Low | Parent watchdog 有漏洞 | Code | Open |  |  |
-| C-15 | Low | 串流節奏與 back‑pressure | Code | Open |  |  |
-| C-18 | Low | NVML | Code | Open |  |  |
-| F-09 | Low | 缺 .NET 10 Runtime 時 helper 靜默失敗 | Code | Open |  | 與 C-01、D-14 相關 |
-| C-19 | Nit | `ReadCpu` 用 `ulong` 相減，`dIdle > dTotal` 時下溢，被夾成 100% | Code | Open |  |  |
-| C-21 | Nit | Schema 沒有版本 | Code | Open |  |  |
-| C-22 | Nit | `LocateHelper` 的 dev fallback | Code | Open |  | 與 D-17、F-19 同類 |
-| C-25 | Nit | 規則 3/4/7 小項 | Partial | Open |  |  |
-| F-19 | Nit | LocateHelper 的 dev fallback 在現行輸出佈局下永遠不會命中 | Code | Open |  | 與 C-22、D-17 同類 |
+| C-01 | Medium | Helper 沒有人監看、也不會被重新啟動 | Code | Fixed |  | [G5-SENSORS-2026-11-29] 實測 helper 被殺後自動重啟；缺 runtime 有明確 log 且不重試 |
+| C-02 | Medium | Helper 不存在時，client 每輪用 `SpinWait` 半忙碌輪詢 2 秒，常駐耗 CPU（README 支援的「未裝 runtime」設定會永久觸發） | Code | Fixed |  | [G5-SENSORS-2026-11-29] 未重現（9 秒約 16 ms CPU）；client 輪詢已隨 C-07 移除 |
+| C-03 | Medium | `SensorState` 沒有過期機制 | Code | Fixed |  | [G5-SENSORS-2026-11-29] |
+| C-07 | Medium | 全域固定 pipe 名稱 + 預設 DACL + 不驗證對端 | Code | Fixed |  | [G5-SENSORS-2026-11-29] 採建議 B：app 當 server、隨機名稱、CurrentUserOnly、驗證 PID |
+| C-08 | Low | 多 session 或殘留 helper | Code | Fixed |  | [G5-SENSORS-2026-11-29] 每個 app 各自的 pipe |
+| C-09 | Low | Pipe 輸入完全沒有驗證 | Code | Fixed |  | [G5-SENSORS-2026-11-29] 含行長上限 |
+| C-14 | Low | Parent watchdog 有漏洞 | Code | Fixed |  | [G5-SENSORS-2026-11-29] Job Object + PID watch；無 parent 即結束 |
+| C-15 | Low | 串流節奏與 back‑pressure | Code | Fixed |  | [G5-SENSORS-2026-11-29] 實測音訊 30.2/s、metrics 1/s |
+| C-18 | Low | NVML | Code | Fixed |  | [G5-SENSORS-2026-11-29] 未在多 GPU 或舊驅動上測試 |
+| F-09 | Low | 缺 .NET 10 Runtime 時 helper 靜默失敗 | Code | Fixed |  | [G5-SENSORS-2026-11-29] RollForward=Major；GIF 側的提示見 D-14 |
+| C-19 | Nit | `ReadCpu` 用 `ulong` 相減，`dIdle > dTotal` 時下溢，被夾成 100% | Code | Fixed |  | [G5-SENSORS-2026-11-29] |
+| C-21 | Nit | Schema 沒有版本 | Code | Fixed |  | [G5-SENSORS-2026-11-29] 協定版本以 argv 交換；移除 CpuTemp，舊 zone 改 Rainbow |
+| C-22 | Nit | `LocateHelper` 的 dev fallback | Code | Fixed |  | [G5-SENSORS-2026-11-29] |
+| C-25 | Nit | 規則 3/4/7 小項 | Code | Fixed |  | [G5-SENSORS-2026-11-29] |
+| F-19 | Nit | LocateHelper 的 dev fallback 在現行輸出佈局下永遠不會命中 | Code | Fixed |  | [G5-SENSORS-2026-11-29] SensorsHost 側；GifImportService 同樣寫法見 D-17 |
 
 ## G6 — 音訊擷取
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| C-04 | Medium | 音訊 NaN/Inf 會永久汙染 `_peaks`/`_smoothed`，使 JSON 序列化拋例外，整條 pipe（含 CPU/GPU）每約 1.5 秒斷線重連 | Code+HW | Open |  |  |
+| C-04 | Medium | 音訊 NaN/Inf 會永久汙染 `_peaks`/`_smoothed`，使 JSON 序列化拋例外，整條 pipe（含 CPU/GPU）每約 1.5 秒斷線重連 | Code+HW | Open |  | 單一 sample 序列化失敗已隔離（G5）；剩分析狀態的 NaN 汙染 |
 | C-05 | Medium | 重建請求有 lost‑wakeup 競態 | Code+HW | Open |  |  |
 | C-06 | Medium | 播放停止後 loopback 不再送資料，`_bands` 凍結在最後一幀而不是淡出 | Code+HW | Open |  |  |
-| C-10 | Low | 音訊重建、COM 呼叫與 `captureThread.Join()` 同步跑在串流迴圈內，任一處卡住就會凍結整個 helper 串流 | Code+HW | Open |  |  |
+| C-10 | Low | 音訊重建、COM 呼叫與 `captureThread.Join()` 同步跑在串流迴圈內，任一處卡住就會凍結整個 helper 串流 | Code+HW | Open |  | app 端已有 10 秒無資料即重啟 helper（G5）；剩 helper 內部的同步重建 |
 | C-11 | Low | 持續性故障下的重建風暴 | Code+HW | Open |  |  |
 | C-12 | Low | `TryStartCapture` 失敗路徑沒有釋放已建立的 `MMDevice` / `WasapiLoopbackCapture` | Code | Open |  |  |
-| C-13 | Low | 分析參數綁定在「FFT 幀」而非時間 / 頻率 | Code+HW | Open |  |  |
+| C-13 | Low | 分析參數綁定在「FFT 幀」而非時間 / 頻率 | Code+HW | Open |  | 維護者的輸出是 192 kHz，可直接實機驗證 |
 | C-20 | Nit | `OnDefaultDeviceChanged` 不分 role，Communications 預設裝置變更也會重建 capture | Code | Open |  |  |
 | C-23 | Nit | 良性資料競爭 | Code | Open |  |  |
-| C-24 | Nit | 文件 / 註解漂移（csproj、SensorContracts、ARCHITECTURE、AudioProvider 摘要） | Partial | Open |  | `SensorContracts` 的 Milestone 1 字樣在 baseline 內 |
+| C-24 | Nit | 文件 / 註解漂移（csproj、SensorContracts、ARCHITECTURE、AudioProvider 摘要） | Partial | Open |  | `SensorContracts`、ARCHITECTURE 已更正（G5）；剩 csproj 與 AudioProvider |
 
 ## G7 — 鍵盤 hook 與 scan code
 

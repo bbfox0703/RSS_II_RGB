@@ -17,6 +17,9 @@ internal static class AppConstants
     public static readonly TimeSpan SettingsSaveDelay = TimeSpan.FromMilliseconds(400);
     public static readonly TimeSpan SettingsRetryDelay = TimeSpan.FromMilliseconds(200);
 
+    // The helper's program, relative to the app's folder (the csproj copies it there).
+    public const string SensorsHostPath = @"sensorshost\RSS_II_RGB.SensorsHost.exe";
+
     // Every zone takes a z-order slot, and the zone bands in KeyboardController hold a bounded number of them.
     public const int MaxZones = 256;
 

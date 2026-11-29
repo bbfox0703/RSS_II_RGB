@@ -7,7 +7,7 @@ namespace RSS_II_RGB.SensorsHost;
 /// <summary>
 /// CPU / memory / GPU utilisation and GPU temperature, all without admin:
 /// CPU% via GetSystemTimes, memory via GlobalMemoryStatusEx, GPU% + temperature
-/// via NVML (NVIDIA). Values stay NaN (and aren't emitted) when unavailable.
+/// via NVML (NVIDIA), from the GPU that drives a display. A value that is not available is sent as no data.
 /// </summary>
 internal sealed class SystemMetricsProvider : ISensorProvider
 {
@@ -17,14 +17,19 @@ internal sealed class SystemMetricsProvider : ISensorProvider
     private double _gpuUtil = double.NaN;
     private double _gpuTemp = double.NaN;
 
-    private ulong _prevIdle;
-    private ulong _prevTotal;
+    private bool _fresh; // values not polled yet; guarded by _gate
+
+    private long _prevIdle;
+    private long _prevTotal;
     private bool _haveCpuBaseline;
 
     private readonly ILogSink _log;
     private readonly FailureLog _failures;
     private nint _nvmlDevice;
     private bool _nvmlReady;
+    private bool _nvmlMissing;
+    private int _nvmlFailures;
+    private long _nvmlRetryAt;
 
     private CancellationTokenSource? _cts;
     private Task? _loop;
@@ -52,13 +57,21 @@ internal sealed class SystemMetricsProvider : ISensorProvider
             mem = _mem;
             gpuUtil = _gpuUtil;
             gpuTemp = _gpuTemp;
+            if (!_fresh)
+            {
+                yield break;
+            }
+            _fresh = false;
         }
 
-        if (!double.IsNaN(cpu)) yield return new SensorSample(SensorKind.CpuUtil, new[] { cpu }, now);
-        if (!double.IsNaN(mem)) yield return new SensorSample(SensorKind.MemUtil, new[] { mem }, now);
-        if (!double.IsNaN(gpuUtil)) yield return new SensorSample(SensorKind.GpuUtil, new[] { gpuUtil }, now);
-        if (!double.IsNaN(gpuTemp)) yield return new SensorSample(SensorKind.GpuTemp, new[] { gpuTemp }, now);
+        yield return Sample(SensorKind.CpuUtil, cpu, now);
+        yield return Sample(SensorKind.MemUtil, mem, now);
+        yield return Sample(SensorKind.GpuUtil, gpuUtil, now);
+        yield return Sample(SensorKind.GpuTemp, gpuTemp, now);
     }
+
+    private static SensorSample Sample(SensorKind kind, double value, long now)
+        => new(kind, double.IsNaN(value) ? Array.Empty<double>() : new[] { value }, now);
 
     private async Task PollLoopAsync(CancellationToken ct)
     {
@@ -73,13 +86,14 @@ internal sealed class SystemMetricsProvider : ISensorProvider
                 _mem = mem;
                 _gpuUtil = gpuUtil;
                 _gpuTemp = gpuTemp;
+                _fresh = true;
             }
 
             try
             {
-                await Task.Delay(1000, ct);
+                await Task.Delay(SensorsHostConstants.MetricsPeriod, ct);
             }
-            catch
+            catch (OperationCanceledException)
             {
                 break;
             }
@@ -93,8 +107,8 @@ internal sealed class SystemMetricsProvider : ISensorProvider
             return double.NaN;
         }
 
-        ulong idleT = ToUlong(idle);
-        ulong total = ToUlong(kernel) + ToUlong(user); // kernel time includes idle
+        long idleT = ToLong(idle);
+        long total = ToLong(kernel) + ToLong(user); // kernel time includes idle
         if (!_haveCpuBaseline)
         {
             _prevIdle = idleT;
@@ -103,14 +117,15 @@ internal sealed class SystemMetricsProvider : ISensorProvider
             return double.NaN; // need a delta
         }
 
-        ulong dIdle = idleT - _prevIdle;
-        ulong dTotal = total - _prevTotal;
+        long dIdle = idleT - _prevIdle;
+        long dTotal = total - _prevTotal;
         _prevIdle = idleT;
         _prevTotal = total;
-        if (dTotal == 0)
+        if (dTotal <= 0)
         {
             return double.NaN;
         }
+        // The three times are not sampled together, so the difference can be slightly negative.
         return Math.Clamp((double)(dTotal - dIdle) / dTotal * 100.0, 0, 100);
     }
 
@@ -122,6 +137,10 @@ internal sealed class SystemMetricsProvider : ISensorProvider
 
     private (double Util, double Temp) ReadGpu()
     {
+        if (!_nvmlReady && !_nvmlMissing && Environment.TickCount64 >= _nvmlRetryAt)
+        {
+            TryInitNvml();
+        }
         if (!_nvmlReady)
         {
             return (double.NaN, double.NaN);
@@ -145,43 +164,99 @@ internal sealed class SystemMetricsProvider : ISensorProvider
             // Driver/NVML hiccup — report no data this tick.
             _failures.Report(LogLevel.Warning, "Reading the GPU failed.", ex);
         }
+
+        // A driver update or reset invalidates the handle for good, so a lasting failure starts NVML anew.
+        _nvmlFailures = double.IsNaN(util) && double.IsNaN(temp) ? _nvmlFailures + 1 : 0;
+        if (_nvmlFailures >= SensorsHostConstants.NvmlFailuresBeforeReinit)
+        {
+            _failures.Report(LogLevel.Warning, "The GPU does not answer; NVML is started again.");
+            ShutdownNvml();
+        }
         return (util, temp);
     }
 
     private void TryInitNvml()
     {
+        _nvmlFailures = 0;
+        _nvmlRetryAt = Environment.TickCount64 + (long)SensorsHostConstants.NvmlReinitInterval.TotalMilliseconds;
         try
         {
             if (nvmlInit_v2() != 0)
             {
                 return;
             }
-            if (nvmlDeviceGetHandleByIndex_v2(0, out nint device) != 0)
+            if (FindDevice() is nint device)
             {
-                return;
+                _nvmlDevice = device;
+                _nvmlReady = true;
             }
-            _nvmlDevice = device;
-            _nvmlReady = true;
+            else
+            {
+                nvmlShutdown();
+            }
         }
         catch (Exception ex)
         {
-            _nvmlReady = false; // no NVIDIA GPU / nvml.dll
-            _log.Log(LogLevel.Info, "NVML is not available; no GPU metrics.", ex);
+            _nvmlMissing = true; // no NVIDIA GPU / nvml.dll
+            _log.Log(LogLevel.Info, $"NVML is not available; no GPU metrics. {ex.Message}");
         }
+    }
+
+    // The first GPU that drives a display, else the first one.
+    private static nint? FindDevice()
+    {
+        nint? first = null;
+        for (uint i = 0; nvmlDeviceGetHandleByIndex_v2(i, out nint device) == 0; i++)
+        {
+            first ??= device;
+            if (nvmlDeviceGetDisplayActive(device, out int active) == 0 && active != 0)
+            {
+                return device;
+            }
+        }
+        return first;
+    }
+
+    private void ShutdownNvml()
+    {
+        _nvmlReady = false;
+        _nvmlFailures = 0;
+        _nvmlRetryAt = Environment.TickCount64 + (long)SensorsHostConstants.NvmlReinitInterval.TotalMilliseconds;
+        try { nvmlShutdown(); } catch { /* the driver may be gone */ }
+    }
+
+    static SystemMetricsProvider() => NativeLibrary.SetDllImportResolver(typeof(SystemMetricsProvider).Assembly, static (name, _, _) =>
+        name == SensorsHostConstants.Nvml ? LoadNvml() : 0);
+
+    private static nint LoadNvml()
+    {
+        string[] folders =
+        {
+            Environment.SystemDirectory,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), SensorsHostConstants.NvmlOldDriverFolder),
+        };
+        foreach (string folder in folders)
+        {
+            if (NativeLibrary.TryLoad(Path.Combine(folder, SensorsHostConstants.Nvml), out nint handle))
+            {
+                return handle;
+            }
+        }
+        throw new DllNotFoundException($"{SensorsHostConstants.Nvml} is not installed.");
     }
 
     public void Dispose()
     {
         _cts?.Cancel();
-        try { _loop?.Wait(1500); } catch { }
+        _loop?.Wait();
         if (_nvmlReady)
         {
-            try { nvmlShutdown(); } catch { }
+            ShutdownNvml();
         }
         _cts?.Dispose();
     }
 
-    private static ulong ToUlong(FILETIME ft) => ((ulong)(uint)ft.dwHighDateTime << 32) | (uint)ft.dwLowDateTime;
+    private static long ToLong(FILETIME ft) => ((long)ft.dwHighDateTime << 32) | (uint)ft.dwLowDateTime;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FILETIME
@@ -211,26 +286,29 @@ internal sealed class SystemMetricsProvider : ISensorProvider
         public uint Memory;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport(SensorsHostConstants.Kernel32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport(SensorsHostConstants.Kernel32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX buffer);
 
-    [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")]
+    [DllImport(SensorsHostConstants.Nvml, EntryPoint = "nvmlInit_v2")]
     private static extern int nvmlInit_v2();
 
-    [DllImport("nvml.dll", EntryPoint = "nvmlShutdown")]
+    [DllImport(SensorsHostConstants.Nvml, EntryPoint = "nvmlShutdown")]
     private static extern int nvmlShutdown();
 
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
+    [DllImport(SensorsHostConstants.Nvml, EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
     private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out nint device);
 
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates")]
+    [DllImport(SensorsHostConstants.Nvml, EntryPoint = "nvmlDeviceGetDisplayActive")]
+    private static extern int nvmlDeviceGetDisplayActive(nint device, out int isActive);
+
+    [DllImport(SensorsHostConstants.Nvml, EntryPoint = "nvmlDeviceGetUtilizationRates")]
     private static extern int nvmlDeviceGetUtilizationRates(nint device, out NvmlUtilization util);
 
-    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature")]
+    [DllImport(SensorsHostConstants.Nvml, EntryPoint = "nvmlDeviceGetTemperature")]
     private static extern int nvmlDeviceGetTemperature(nint device, int sensorType, out uint temp);
 }

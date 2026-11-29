@@ -86,6 +86,11 @@ internal sealed class AppSettings
                 continue;
             }
             changed |= keys.Length != zone.KeyIndices!.Length;
+            if (zone.Effect == EffectChoice.CpuTemp) // nothing measures it
+            {
+                zone.Effect = EffectChoice.Rainbow;
+                changed = true;
+            }
             zone.KeyIndices = keys;
             zone.ColorHex = Fix(zone.ColorHex, IsColor(zone.ColorHex), "FFFFFF", ref changed);
             zones.Add(zone);

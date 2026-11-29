@@ -5,22 +5,20 @@ using RSS_II_RGB.Core.Sensors;
 namespace RSS_II_RGB.Core.Effects.Layers;
 
 /// <summary>
-/// Tints the masked keys by a temperature: cold = blue, hot = red (HSV hue 240°→0°).
+/// Tints the masked keys by the GPU temperature: cold = blue, hot = red (HSV hue 240°→0°).
 /// Reads the live <see cref="SensorState"/>; dim grey until data arrives.
 /// </summary>
 public sealed class TempIndicatorLayer : IEffectLayer
 {
     private readonly SensorState _state;
-    private readonly bool _gpu;
     private readonly double _minC;
     private readonly double _maxC;
 
-    public TempIndicatorLayer(string id, SensorState state, bool gpu, KeyMask mask,
+    public TempIndicatorLayer(string id, SensorState state, KeyMask mask,
                               double minCelsius = 30, double maxCelsius = 85, int zOrder = 0)
     {
         Id = id;
         _state = state;
-        _gpu = gpu;
         Mask = mask;
         _minC = minCelsius;
         _maxC = maxCelsius;
@@ -35,7 +33,7 @@ public sealed class TempIndicatorLayer : IEffectLayer
 
     public void Render(Span<Rgb> target, in EffectContext ctx)
     {
-        double temp = _gpu ? _state.GpuTemp : _state.CpuTemp;
+        double temp = _state.GpuTemp;
 
         Rgb color;
         if (double.IsNaN(temp))
