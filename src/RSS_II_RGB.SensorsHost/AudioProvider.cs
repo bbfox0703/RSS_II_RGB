@@ -1,190 +1,285 @@
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
-using NAudio.Dsp;
 using NAudio.Wave;
 using RSS_II_RGB.Core;
+using RSS_II_RGB.Core.Audio;
 using RSS_II_RGB.Core.Ipc;
 using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.SensorsHost;
 
 /// <summary>
-/// Captures system output (WASAPI loopback — no admin needed) and turns it into
-/// <see cref="BandCount"/> frequency-band magnitudes via FFT. Bands stay at zero
-/// when nothing is playing.
+/// Captures system output (WASAPI loopback — no admin needed) and turns it into frequency-band levels with an
+/// <see cref="AudioAnalyzer"/>. The levels fade when nothing is playing, whether the source sends silence or nothing.
 ///
-/// The capture self-heals across idle/sleep, default-device changes, and USB sound
-/// cards whose power is toggled. Three independent signals drive a rebuild — no
-/// single one is reliable on its own:
-///   1. <see cref="WasapiLoopbackCapture.RecordingStopped"/> — fires when Windows
-///      hard-invalidates the device (AUDCLNT_E_DEVICE_INVALIDATED).
-///   2. <see cref="IMMNotificationClient"/> — fires when the default render device
-///      changes, or our bound device cycles state (USB selective suspend on monitor
-///      blank powers a USB DAC down/up: Active→Unplugged→Active). In that case the
-///      loopback client silently zombies — it neither errors nor receives data — so
-///      RecordingStopped never fires and this is the only signal we get.
-///   3. A 1 Hz poll in <see cref="Poll"/> comparing the live default render endpoint
-///      ID to the one we bound to — a backstop for any missed notification.
-/// Any of these flips <see cref="_capturing"/> off; <see cref="Poll"/> then rebuilds
-/// the capture against the (possibly new) default device, so audio reactivity
-/// returns on its own without an app restart.
+/// The capture self-heals across idle/sleep, default-device changes, and USB sound cards whose power is toggled. No
+/// single signal of that is reliable, so any of these asks for a rebuild: the capture stops; Windows reports a change
+/// of the default device or of the bound one (a USB DAC that was powered down and up leaves a capture that neither
+/// errors nor receives data); a periodic check finds another default device, or a device that plays while no data
+/// comes.
+///
+/// One worker thread owns every COM object. A driver can hang a call for good; <see cref="Poll"/> then ends the
+/// process, and the app starts a new helper.
 /// </summary>
 internal sealed class AudioProvider : ISensorProvider
 {
-    private const int FftSize = 1024;
-    private const int FftPow = 10;        // log2(FftSize)
-    private const int BandCount = CoreConstants.AudioBandCount; // one per keyboard column
-    private const double FMinHz = CoreConstants.AudioMinHz;     // ignore sub-bass rumble below this
-    private const double FMaxHz = CoreConstants.AudioMaxHz;     // treble cap (most adults can't hear above ~15k)
-    private const double SilenceRms = 0.002; // overall loudness below this = black (no flicker)
-    private const double PeakFloor = 0.02;   // per-band gain floor
-    private const double PeakDecay = 0.99;   // adaptive-gain decay per FFT frame
-    private const double Attack = 0.55;      // temporal smoothing on a rising band (higher = calmer)
-    private const double Release = 0.9;      // temporal smoothing on a falling band (~0.45s fade-out)
-    private const long RetryBackoffMs = 1000;       // wait this long between (re)connect attempts
-    private const long HealthCheckIntervalMs = 1000; // throttle for the default-endpoint poll
-
     private readonly FailureLog _failures;
-    private readonly object _gate = new();        // guards _bands
-    private readonly object _captureLock = new();  // serialises capture create/teardown
-    private readonly float[] _accum = new float[FftSize];
-    private readonly double[] _peaks = new double[BandCount];    // per-band adaptive peak
-    private readonly double[] _smoothed = new double[BandCount]; // temporally smoothed output
-    private double[] _bands = new double[BandCount];
-    private int _accumPos;
-    private int _sampleRate = 48000;
-    private WasapiLoopbackCapture? _capture;
-    private MMDevice? _captureDevice;            // render endpoint the capture is bound to (disposed with _capture)
-    private MMDeviceEnumerator? _enumerator;     // long-lived; hosts the device-change callback
-    private DeviceNotificationClient? _notifications;
-    private volatile string? _boundDeviceId;     // ID of _captureDevice, for the watchdog comparison
-    private volatile bool _capturing;
+    private readonly Thread _worker;
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly object _gate = new(); // guards _analyzer, _lastDataTick
+    private AudioAnalyzer? _analyzer;
+    private float[] _mono = Array.Empty<float>(); // capture thread only
+    private long _lastDataTick;
+    private long _realDataTick; // when the capture last delivered anything, or was made
+    private long _heartbeat = Environment.TickCount64;
+    private int _overduePolls;
     private volatile bool _disposed;
-    private long _nextRetryTick;       // Environment.TickCount64 before which we won't retry
-    private long _nextHealthCheckTick; // Environment.TickCount64 of the next default-endpoint poll
+
+    // Raised by any thread that wants a rebuild. A capture is good while this still is what it was when the capture
+    // was made, so a request that comes during a rebuild is not lost.
+    private int _restartRequests;
+
+    // Worker thread only.
+    private readonly RetryBackoff _retry = new(SensorsHostConstants.AudioMinRetry, SensorsHostConstants.AudioMaxRetry);
+    private MMDeviceEnumerator? _enumerator;
+    private DeviceNotificationClient? _notifications;
+    private WasapiLoopbackCapture? _capture;
+    private MMDevice? _device;
+    private SampleFormat _format;
+    private int _captureRequest;
+    private long _captureStarted;
+    private long _nextAttempt;
+    private long _nextCheck;
+    private int _soundWithoutData; // checks in a row
+    private volatile string? _boundDeviceId;
 
     public AudioProvider(ILogSink log)
     {
         _failures = new FailureLog(log);
+        _worker = new Thread(Work) { IsBackground = true, Name = "rss-audio" };
     }
 
-    public void Start()
-    {
-        lock (_captureLock)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-            EnsureEnumerator();
-        }
-        TryStartCapture();
-    }
+    public void Start() => _worker.Start();
 
     public IEnumerable<SensorSample> Poll()
     {
         long now = Environment.TickCount64;
-
-        // Watchdog: if the capture is down (failed start, or a device that went away),
-        // rebuild it once the backoff has elapsed. Poll runs ~30 Hz while the app is up.
-        if (!_capturing)
+        bool overdue = now - Volatile.Read(ref _heartbeat) > SensorsHostConstants.AudioHangMs;
+        _overduePolls = overdue ? _overduePolls + 1 : 0;
+        if (_overduePolls >= SensorsHostConstants.AudioHangPolls)
         {
-            if (now >= Volatile.Read(ref _nextRetryTick))
-            {
-                TryStartCapture();
-            }
-        }
-        else if (now >= _nextHealthCheckTick)
-        {
-            // Backstop for the silent-zombie case (USB suspend) where neither
-            // RecordingStopped nor a device notification arrives: confirm we're still
-            // bound to the live default render endpoint, otherwise force a rebuild.
-            _nextHealthCheckTick = now + HealthCheckIntervalMs;
-            VerifyStillOnDefaultDevice();
+            _failures.Report(LogLevel.Error, "The audio system does not answer; the helper ends to be started again.");
+            Environment.Exit(SensorsHostConstants.ExitAudioHang);
         }
 
-        double[] copy;
+        double[] levels;
         lock (_gate)
         {
-            copy = (double[])_bands.Clone();
+            levels = _analyzer is null ? Array.Empty<double>() : _analyzer.Levels.ToArray();
         }
-        yield return new SensorSample(SensorKind.AudioBands, copy, now);
+        yield return new SensorSample(SensorKind.AudioBands, levels, now);
     }
 
-    // Create the device enumerator once and register for default-device / device-state
-    // change notifications. Notifications are best-effort: if registration fails we still
-    // have RecordingStopped and the 1 Hz endpoint poll. Call under _captureLock.
-    private void EnsureEnumerator()
+    public void Dispose()
+    {
+        _disposed = true;
+        _wake.Set();
+        if (_worker.IsAlive)
+        {
+            _worker.Join();
+        }
+    }
+
+    // Safe from any thread: no COM and no wait, so a COM callback cannot deadlock.
+    private void RequestRestart()
+    {
+        Interlocked.Increment(ref _restartRequests);
+        _wake.Set();
+    }
+
+    private void Work()
+    {
+        while (!_disposed)
+        {
+            Volatile.Write(ref _heartbeat, Environment.TickCount64);
+            try
+            {
+                Tend();
+            }
+            catch (Exception ex)
+            {
+                _failures.Report(LogLevel.Warning, "Tending the audio capture failed.", ex);
+                RequestRestart();
+            }
+            _wake.WaitOne(SensorsHostConstants.AudioTick);
+        }
+
+        Release();
+        if (_enumerator is not null && _notifications is not null)
+        {
+            Ignore(() => _enumerator.UnregisterEndpointNotificationCallback(_notifications));
+        }
+        Ignore(() => _enumerator?.Dispose());
+    }
+
+    private void Tend()
+    {
+        long now = Environment.TickCount64;
+        if (_capture is null || _captureRequest != Volatile.Read(ref _restartRequests))
+        {
+            if (now >= _nextAttempt)
+            {
+                Rebuild(now);
+            }
+            FadeWithoutData(now);
+            return;
+        }
+
+        if (now - _captureStarted >= SensorsHostConstants.AudioStableMs)
+        {
+            _retry.Reset();
+            _nextAttempt = 0;
+        }
+        FadeWithoutData(now);
+        if (now >= _nextCheck)
+        {
+            _nextCheck = now + SensorsHostConstants.AudioCheckMs;
+            Check(now);
+        }
+    }
+
+    // Every attempt, successful or not, delays the next one; only a capture that lasts ends that. So neither a burst
+    // of notifications nor a device that fails at once makes this spin.
+    private void Rebuild(long now)
+    {
+        _captureRequest = Volatile.Read(ref _restartRequests);
+        _nextAttempt = now + (long)_retry.Next().TotalMilliseconds;
+        Release();
+
+        MMDevice? device = null;
+        WasapiLoopbackCapture? capture = null;
+        try
+        {
+            ListenForChanges();
+            device = _enumerator!.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+            capture = new WasapiLoopbackCapture(device);
+            _format = FormatOf(capture.WaveFormat);
+            lock (_gate)
+            {
+                _analyzer = new AudioAnalyzer(capture.WaveFormat.SampleRate);
+                _lastDataTick = now;
+            }
+            Interlocked.Exchange(ref _realDataTick, now);
+            _boundDeviceId = device.ID;
+            capture.DataAvailable += OnDataAvailable;
+            capture.RecordingStopped += OnRecordingStopped;
+            capture.StartRecording();
+
+            _capture = capture;
+            _device = device;
+            _captureStarted = now;
+            _nextCheck = now + SensorsHostConstants.AudioCheckMs;
+            _soundWithoutData = 0;
+            _failures.Report(LogLevel.Info, $"Audio capture started: {capture.WaveFormat}.");
+        }
+        catch (Exception ex)
+        {
+            // No render device right now, or one that another program holds exclusively.
+            _failures.Report(LogLevel.Warning, "Audio capture could not start.", ex);
+            _boundDeviceId = null;
+            Release(capture, device);
+        }
+    }
+
+    private void ListenForChanges()
     {
         _enumerator ??= new MMDeviceEnumerator();
-        if (_notifications is null)
-        {
-            try
-            {
-                var client = new DeviceNotificationClient(this);
-                _enumerator.RegisterEndpointNotificationCallback(client);
-                _notifications = client;
-            }
-            catch (Exception ex)
-            {
-                _notifications = null;
-                _failures.Report(LogLevel.Warning, "No audio device notifications.", ex);
-            }
-        }
-    }
-
-    // (Re)create the loopback capture against the current default render device.
-    private void TryStartCapture()
-    {
-        lock (_captureLock)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            EnsureEnumerator();
-            DisposeCapture(); // tear down any previous (possibly dead) instance first
-            try
-            {
-                // Bind explicitly to the default render endpoint so we can remember its ID
-                // and detect later when the system default moves out from under us.
-                MMDevice device = _enumerator!.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
-                var capture = new WasapiLoopbackCapture(device);
-                _captureDevice = device;
-                _boundDeviceId = device.ID;
-                _sampleRate = capture.WaveFormat.SampleRate;
-                capture.DataAvailable += OnDataAvailable;
-                capture.RecordingStopped += OnRecordingStopped;
-                capture.StartRecording();
-                _capture = capture;
-                ResetAnalysis();
-                _capturing = true;
-                _failures.Report(LogLevel.Info, $"Audio capture started: {capture.WaveFormat}.");
-            }
-            catch (Exception ex)
-            {
-                _failures.Report(LogLevel.Warning, "Audio capture could not start.", ex);
-                // No render device right now (e.g. the USB card is still powering up).
-                // Stay dark and try again after the backoff.
-                _capture = null;
-                _captureDevice = null;
-                _boundDeviceId = null;
-                _capturing = false;
-                Volatile.Write(ref _nextRetryTick, Environment.TickCount64 + RetryBackoffMs);
-            }
-        }
-    }
-
-    // The capture thread stopped — device hard-invalidated or errored. Go dark and let
-    // Poll rebuild it. Disposal happens in TryStartCapture (disposing from this handler's
-    // own thread can deadlock NAudio).
-    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
-    {
-        if (_disposed)
+        if (_notifications is not null)
         {
             return;
         }
+        try
+        {
+            var client = new DeviceNotificationClient(this);
+            _enumerator.RegisterEndpointNotificationCallback(client);
+            _notifications = client;
+        }
+        catch (Exception ex)
+        {
+            _failures.Report(LogLevel.Warning, "No audio device notifications.", ex);
+        }
+    }
+
+    private static SampleFormat FormatOf(WaveFormat format) => (format.Encoding, format.BitsPerSample) switch
+    {
+        (WaveFormatEncoding.IeeeFloat, 32) => SampleFormat.Float32,
+        (WaveFormatEncoding.Pcm, 16) => SampleFormat.Pcm16,
+        (WaveFormatEncoding.Pcm, 24) => SampleFormat.Pcm24,
+        (WaveFormatEncoding.Pcm, 32) => SampleFormat.Pcm32,
+        _ => throw new NotSupportedException($"Audio format {format} is not supported."),
+    };
+
+    // Loopback delivers no packet while no stream is open, so the fade has to be fed from here.
+    private void FadeWithoutData(long now)
+    {
+        lock (_gate)
+        {
+            long gap = now - _lastDataTick;
+            if (_analyzer is not null && gap > SensorsHostConstants.AudioSilenceAfterMs)
+            {
+                _analyzer.AddSilence(TimeSpan.FromMilliseconds(gap - SensorsHostConstants.AudioSilenceAfterMs));
+                _lastDataTick = now - SensorsHostConstants.AudioSilenceAfterMs;
+            }
+        }
+    }
+
+    private void Check(long now)
+    {
+        using (MMDevice current = _enumerator!.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console))
+        {
+            if (!string.Equals(current.ID, _boundDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                RequestRestart();
+                return;
+            }
+        }
+
+        // Twice in a row: a sound that has just begun shows on the meter before its first packet comes.
+        bool data = now - Interlocked.Read(ref _realDataTick) < SensorsHostConstants.AudioNoDataMs;
+        bool sound = !data && _device!.AudioMeterInformation.MasterPeakValue > SensorsHostConstants.AudioMeterFloor;
+        _soundWithoutData = sound ? _soundWithoutData + 1 : 0;
+        if (_soundWithoutData >= 2)
+        {
+            _failures.Report(LogLevel.Warning, "The device plays but the capture gets no data; it is rebuilt.");
+            RequestRestart();
+        }
+    }
+
+    private void OnDataAvailable(object? sender, WaveInEventArgs e)
+    {
+        if (sender is not WasapiLoopbackCapture capture || e.BytesRecorded == 0)
+        {
+            return;
+        }
+        int channels = capture.WaveFormat.Channels;
+        int frames = e.BytesRecorded / (SampleConverter.BytesPerSample(_format) * Math.Max(1, channels));
+        if (_mono.Length < frames)
+        {
+            _mono = new float[frames];
+        }
+        frames = SampleConverter.ToMono(e.Buffer.AsSpan(0, e.BytesRecorded), _format, channels, _mono);
+
+        long now = Environment.TickCount64;
+        Interlocked.Exchange(ref _realDataTick, now);
+        lock (_gate)
+        {
+            _analyzer?.Add(_mono.AsSpan(0, frames));
+            _lastDataTick = now;
+        }
+    }
+
+    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
+    {
         if (e.Exception is not null)
         {
             _failures.Report(LogLevel.Warning, "Audio capture stopped.", e.Exception);
@@ -192,211 +287,40 @@ internal sealed class AudioProvider : ISensorProvider
         RequestRestart();
     }
 
-    // Flip the capture off and ask Poll to rebuild ASAP. Safe to call from any thread
-    // (the capture thread, the COM notification thread, or the Poll thread): it only
-    // touches volatile flags and _bands, never COM or _captureLock, so it can't deadlock.
-    private void RequestRestart()
+    private void Release()
     {
-        _capturing = false;
-        Volatile.Write(ref _nextRetryTick, 0); // rebuild on the next Poll, skip the backoff
-        lock (_gate)
-        {
-            _bands = new double[BandCount]; // fade to black rather than freeze on the last frame
-        }
-    }
-
-    // 1 Hz backstop: if the system default render endpoint no longer matches the device
-    // our capture is bound to (or there's no usable default), force a rebuild.
-    private void VerifyStillOnDefaultDevice()
-    {
-        string? bound = _boundDeviceId;
-        MMDeviceEnumerator? enumerator = _enumerator;
-        if (bound is null || enumerator is null)
-        {
-            return; // bound without a known ID — nothing to compare against
-        }
-
-        try
-        {
-            using MMDevice current = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
-            if (!string.Equals(current.ID, bound, StringComparison.OrdinalIgnoreCase))
-            {
-                RequestRestart(); // default render device changed under us
-            }
-        }
-        catch (Exception ex)
-        {
-            _failures.Report(LogLevel.Warning, "No default render device.", ex);
-            RequestRestart(); // no usable default render endpoint right now
-        }
-    }
-
-    private void OnDataAvailable(object? sender, WaveInEventArgs e)
-    {
-        if (sender is not WasapiLoopbackCapture capture)
-        {
-            return;
-        }
-
-        WaveFormat format = capture.WaveFormat;
-        int channels = format.Channels;
-        int bytesPerSample = format.BitsPerSample / 8; // 4 (IEEE float)
-        int frameSize = bytesPerSample * channels;
-        if (frameSize == 0)
-        {
-            return;
-        }
-
-        int frames = e.BytesRecorded / frameSize;
-        for (int i = 0; i < frames; i++)
-        {
-            int baseOffset = i * frameSize;
-            float sum = 0;
-            for (int c = 0; c < channels; c++)
-            {
-                sum += BitConverter.ToSingle(e.Buffer, baseOffset + c * bytesPerSample);
-            }
-
-            _accum[_accumPos++] = sum / channels;
-            if (_accumPos >= FftSize)
-            {
-                Compute();
-                _accumPos = 0;
-            }
-        }
-    }
-
-    private void Compute()
-    {
-        var bands = new double[BandCount];
-
-        // Loudness gate: if the window is essentially silent, output black and let
-        // the per-band gains decay. This rejects idle-line noise cleanly.
-        double energy = 0;
-        for (int i = 0; i < FftSize; i++)
-        {
-            energy += _accum[i] * _accum[i];
-        }
-        double rms = Math.Sqrt(energy / FftSize);
-        if (rms < SilenceRms)
-        {
-            // Silent: target stays 0 (the smoothing below fades the bands out), and the
-            // per-band gains decay.
-            for (int b = 0; b < BandCount; b++)
-            {
-                _peaks[b] = Math.Max(_peaks[b] * PeakDecay, PeakFloor);
-            }
-        }
-        else
-        {
-            var buffer = new Complex[FftSize];
-            for (int i = 0; i < FftSize; i++)
-            {
-                double window = 0.5 * (1 - Math.Cos(2 * Math.PI * i / (FftSize - 1))); // Hann
-                buffer[i].X = (float)(_accum[i] * window);
-                buffer[i].Y = 0;
-            }
-            FastFourierTransform.FFT(true, FftPow, buffer);
-
-            int half = FftSize / 2;
-            double binHz = _sampleRate / (double)FftSize;
-            double ratio = FMaxHz / FMinHz;
-            for (int b = 0; b < BandCount; b++)
-            {
-                // Logarithmic (constant-ratio, octave-like) band edges so bass, mid and
-                // treble each get a fair share of the keyboard width.
-                double freqLo = FMinHz * Math.Pow(ratio, (double)b / BandCount);
-                double freqHi = FMinHz * Math.Pow(ratio, (double)(b + 1) / BandCount);
-                int lo = Math.Max(1, (int)(freqLo / binHz));
-                int hi = Math.Min(half - 1, (int)(freqHi / binHz));
-                if (hi < lo)
-                {
-                    hi = lo;
-                }
-
-                double sum = 0;
-                int count = 0;
-                for (int k = lo; k <= hi; k++)
-                {
-                    sum += Math.Sqrt(buffer[k].X * buffer[k].X + buffer[k].Y * buffer[k].Y);
-                    count++;
-                }
-
-                double mag = count > 0 ? sum / count : 0;
-
-                // Per-band auto-gain: each band fills its own range, so the whole keyboard
-                // responds even though treble carries far less energy than bass.
-                _peaks[b] = Math.Max(Math.Max(_peaks[b] * PeakDecay, mag), PeakFloor);
-                bands[b] = Math.Clamp(Math.Pow(mag / _peaks[b], 0.7), 0, 1); // normalise + mild gamma
-            }
-        }
-
-        // Temporal smoothing (fast attack, slow release): kills per-frame flicker and
-        // gives a smooth fade-out when the sound drops.
-        var emit = new double[BandCount];
-        for (int b = 0; b < BandCount; b++)
-        {
-            double factor = bands[b] > _smoothed[b] ? Attack : Release;
-            _smoothed[b] = _smoothed[b] * factor + bands[b] * (1 - factor);
-            emit[b] = _smoothed[b];
-        }
-
-        lock (_gate)
-        {
-            _bands = emit;
-        }
-    }
-
-    // Reset the analysis state for a fresh capture (call under _captureLock).
-    private void ResetAnalysis()
-    {
-        Array.Fill(_peaks, PeakFloor);
-        Array.Clear(_smoothed);
-        _accumPos = 0;
-        lock (_gate)
-        {
-            _bands = new double[BandCount];
-        }
-    }
-
-    // Detach and release the current capture (call under _captureLock). Unhooking the
-    // events first means our own teardown never re-enters OnRecordingStopped.
-    private void DisposeCapture()
-    {
-        WasapiLoopbackCapture? capture = _capture;
-        MMDevice? device = _captureDevice;
+        Release(_capture, _device);
         _capture = null;
-        _captureDevice = null;
-        _capturing = false;
+        _device = null;
+    }
+
+    // The events go first, so that our own stop does not ask for a rebuild.
+    private void Release(WasapiLoopbackCapture? capture, MMDevice? device)
+    {
         if (capture is not null)
         {
             capture.DataAvailable -= OnDataAvailable;
             capture.RecordingStopped -= OnRecordingStopped;
-            try { capture.StopRecording(); } catch { /* device may already be gone */ }
-            try { capture.Dispose(); } catch { /* ignore */ }
+            Ignore(capture.StopRecording);
+            Ignore(capture.Dispose);
         }
-        try { device?.Dispose(); } catch { /* ignore */ }
+        Ignore(() => device?.Dispose());
     }
 
-    public void Dispose()
+    // For releases: the device may already be gone.
+    private static void Ignore(Action action)
     {
-        _disposed = true;
-        lock (_captureLock)
+        try
         {
-            if (_enumerator is not null && _notifications is not null)
-            {
-                try { _enumerator.UnregisterEndpointNotificationCallback(_notifications); } catch { /* ignore */ }
-            }
-            _notifications = null;
-            DisposeCapture();
-            try { _enumerator?.Dispose(); } catch { /* ignore */ }
-            _enumerator = null;
+            action();
+        }
+        catch (Exception)
+        {
+            // Nothing is left to release.
         }
     }
 
-    // Listens for default-device and device-state changes from the audio stack. Callbacks
-    // arrive on a COM thread, so they only flip flags via RequestRestart — never touch
-    // COM or _captureLock — and the actual rebuild happens on the Poll thread.
+    // Callbacks arrive on a COM thread.
     private sealed class DeviceNotificationClient : IMMNotificationClient
     {
         private readonly AudioProvider _owner;
@@ -405,31 +329,23 @@ internal sealed class AudioProvider : ISensorProvider
 
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
         {
-            // The system's default output moved (or a resumed USB DAC re-took default).
-            if (flow == DataFlow.Render)
+            if (flow == DataFlow.Render && role == Role.Console)
             {
                 _owner.RequestRestart();
             }
         }
 
+        // Without a bound device, any device that (re)appears may be the one to capture.
         public void OnDeviceStateChanged(string deviceId, DeviceState newState)
         {
-            // Our bound device cycled power (USB selective suspend → resume), or some device
-            // (re)appeared while we were dark. Either way, rebuild to re-bind to a live endpoint.
-            if (!_owner._capturing
-                || string.Equals(deviceId, _owner._boundDeviceId, StringComparison.OrdinalIgnoreCase))
+            string? bound = _owner._boundDeviceId;
+            if (bound is null || string.Equals(deviceId, bound, StringComparison.OrdinalIgnoreCase))
             {
                 _owner.RequestRestart();
             }
         }
 
-        public void OnDeviceRemoved(string deviceId)
-        {
-            if (string.Equals(deviceId, _owner._boundDeviceId, StringComparison.OrdinalIgnoreCase))
-            {
-                _owner.RequestRestart();
-            }
-        }
+        public void OnDeviceRemoved(string deviceId) => OnDeviceStateChanged(deviceId, DeviceState.NotPresent);
 
         public void OnDeviceAdded(string pwstrDeviceId)
         {

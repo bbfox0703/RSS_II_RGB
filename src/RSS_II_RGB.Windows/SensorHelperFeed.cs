@@ -181,6 +181,7 @@ public sealed class SensorHelperFeed : ISensorFeed
         /// <summary>The next valid sample; null when the connection is over.</summary>
         public async ValueTask<SensorSample?> ReadAsync(CancellationToken ct)
         {
+            int silences = 0;
             while (true)
             {
                 while (TakeLine(out ReadOnlySpan<byte> line))
@@ -200,7 +201,7 @@ public sealed class SensorHelperFeed : ISensorFeed
                 _start = 0;
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(_timings.Silence);
+                timeout.CancelAfter(_timings.Silence / 2); // two in a row: a timer also elapses while the PC sleeps
                 int read;
                 try
                 {
@@ -208,10 +209,15 @@ public sealed class SensorHelperFeed : ISensorFeed
                 }
                 catch (OperationCanceledException)
                 {
-                    if (!ct.IsCancellationRequested)
+                    if (ct.IsCancellationRequested)
                     {
-                        _events.Report(LogLevel.Warning, "The sensor helper stopped answering.");
+                        return null;
                     }
+                    if (++silences < 2)
+                    {
+                        continue;
+                    }
+                    _events.Report(LogLevel.Warning, "The sensor helper stopped answering.");
                     return null;
                 }
                 catch (IOException ex)
@@ -224,6 +230,7 @@ public sealed class SensorHelperFeed : ISensorFeed
                     return null;
                 }
                 _end += read;
+                silences = 0;
             }
         }
 

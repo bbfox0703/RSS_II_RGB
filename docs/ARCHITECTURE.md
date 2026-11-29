@@ -133,14 +133,15 @@ pluggable providers:
 
 - `SystemMetricsProvider` — CPU % (`GetSystemTimes`), memory % (`GlobalMemory
   StatusEx`), GPU % and GPU temperature (NVML). No admin required.
-- `AudioProvider` — WASAPI loopback capture + FFT → 24 logarithmic frequency
-  bands, with per‑band auto‑gain, an RMS silence gate, and fast‑attack /
-  slow‑release temporal smoothing. The capture **self‑heals**: when Windows
-  invalidates the render device (idle/sleep/hibernate wake, a USB sound card whose
-  power is toggled, or a default‑device change) NAudio raises `RecordingStopped`;
-  the provider goes dark and rebuilds the capture from its `Poll` watchdog with a
-  short backoff, re‑reading the (possibly new) default device and sample rate — so
-  audio reactivity returns on its own, with no app restart.
+- `AudioProvider` — WASAPI loopback capture. `Core/Audio/AudioAnalyzer` turns the
+  samples into 24 logarithmic frequency bands with two FFT windows (a long one for the
+  low bands), per‑band auto‑gain, an RMS silence gate, and fast‑attack / slow‑release
+  smoothing, all in seconds, so every sample rate behaves alike. The capture
+  **self‑heals**: it is rebuilt (with a back‑off) when it stops, when Windows reports a
+  change of the default device or of the bound one (a USB DAC whose power is toggled),
+  and when a periodic check finds another default device or one that plays while no
+  data comes. One worker thread owns the audio objects; if a driver hangs it, the
+  helper ends and the app starts a new one.
 
 It writes `SensorSample` JSON lines to a named pipe. `Windows/SensorHelperFeed` is the
 pipe's server: each start of the helper gets a fresh random name, the pipe admits the

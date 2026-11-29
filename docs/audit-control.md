@@ -78,12 +78,12 @@
 | B-01 | Medium | `ApplyPendingLayers` 的「先讀、再設 null」不是原子操作，新的 layer set 可能遺失（lost update） | Code | Fixed |  | [G4-RENDER-2026-11-29] 競態本身沒有自動化測試 |
 | B-02 | Medium | `Compose` / `layer.Render` 的例外沒有被隔離 | Code | Fixed |  | [G4-RENDER-2026-11-29] 故障的 layer 每幀略過而不是永久停用，恢復後自動回來 |
 | B-04 | Low | 每次 UI 變更都重建 layer | Code | Fixed |  | [G4-RENDER-2026-11-29] |
-| B-05 | Low | `Over` 是「非黑即不透明」的二元判斷 | Code+HW | Fixed |  | [G4-RENDER-2026-11-29] 目視待使用者確認 |
+| B-05 | Low | `Over` 是「非黑即不透明」的二元判斷 | Code+HW | Fixed |  | [G4-RENDER-2026-11-29] 使用者已目視確認（2026-11-29） |
 | B-06 | Low | `_heldKeys` 遺失 key‑up 後沒有任何復原機制 | Code | Fixed |  | [G4-RENDER-2026-11-29] |
 | B-10 | Low | Audio band 數量的假設不一致 | Code | Fixed |  | [G4-RENDER-2026-11-29] 來源 band 較多時平均，不截斷 |
 | E-09 | Low | `Rebuild()` 同時被 UI 與 lifecycle 執行緒呼叫，連線瞬間可能套用舊的設定 | Code | Fixed |  | [G4-RENDER-2026-11-29] `ControllerConfig` 一次交換 |
 | E-22 | Low | 任何 UI 變更都重建整個 layer stack，有狀態的層因此重置，且拖曳時大量配置 | Code | Fixed |  | [G4-RENDER-2026-11-29] 報告說 GIF 會從頭播不正確（見 B-04） |
-| B-11 | Nit | 每次連線時，engine 在第一次 `SetEffectLayers` 之前就開始寫 frame | Code+HW | Fixed |  | [G4-RENDER-2026-11-29] 目視待使用者確認 |
+| B-11 | Nit | 每次連線時，engine 在第一次 `SetEffectLayers` 之前就開始寫 frame | Code+HW | Fixed |  | [G4-RENDER-2026-11-29] 使用者已目視確認（2026-11-29） |
 | B-12 | Nit | `List.Sort` 不穩定 | Code | Fixed |  | [G4-RENDER-2026-11-29] |
 | B-13 | Nit | 熱路徑上還有少量每幀配置（介面列舉器、`Task.Delay`） | Code | Fixed |  | [G4-RENDER-2026-11-29] `Task.Delay` 的配置保留，註解已改 |
 | B-14 | Nit | `GifLayer` 每幀用 `FrameAt` 線性掃描 | Code | Fixed |  | [G4-RENDER-2026-11-29] D-15 的 `KbAnim` 部分一併修好 |
@@ -115,16 +115,16 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| C-04 | Medium | 音訊 NaN/Inf 會永久汙染 `_peaks`/`_smoothed`，使 JSON 序列化拋例外，整條 pipe（含 CPU/GPU）每約 1.5 秒斷線重連 | Code+HW | Open |  | 單一 sample 序列化失敗已隔離（G5）；剩分析狀態的 NaN 汙染 |
-| C-05 | Medium | 重建請求有 lost‑wakeup 競態 | Code+HW | Open |  |  |
-| C-06 | Medium | 播放停止後 loopback 不再送資料，`_bands` 凍結在最後一幀而不是淡出 | Code+HW | Open |  |  |
-| C-10 | Low | 音訊重建、COM 呼叫與 `captureThread.Join()` 同步跑在串流迴圈內，任一處卡住就會凍結整個 helper 串流 | Code+HW | Open |  | app 端已有 10 秒無資料即重啟 helper（G5）；剩 helper 內部的同步重建 |
-| C-11 | Low | 持續性故障下的重建風暴 | Code+HW | Open |  |  |
-| C-12 | Low | `TryStartCapture` 失敗路徑沒有釋放已建立的 `MMDevice` / `WasapiLoopbackCapture` | Code | Open |  |  |
-| C-13 | Low | 分析參數綁定在「FFT 幀」而非時間 / 頻率 | Code+HW | Open |  | 維護者的輸出是 192 kHz，可直接實機驗證 |
-| C-20 | Nit | `OnDefaultDeviceChanged` 不分 role，Communications 預設裝置變更也會重建 capture | Code | Open |  |  |
-| C-23 | Nit | 良性資料競爭 | Code | Open |  |  |
-| C-24 | Nit | 文件 / 註解漂移（csproj、SensorContracts、ARCHITECTURE、AudioProvider 摘要） | Partial | Open |  | `SensorContracts`、ARCHITECTURE 已更正（G5）；剩 csproj 與 AudioProvider |
+| C-04 | Medium | 音訊 NaN/Inf 會永久汙染 `_peaks`/`_smoothed`，使 JSON 序列化拋例外，整條 pipe（含 CPU/GPU）每約 1.5 秒斷線重連 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] |
+| C-05 | Medium | 重建請求有 lost‑wakeup 競態 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] USB DAC 拔插待使用者實機確認 |
+| C-06 | Medium | 播放停止後 loopback 不再送資料，`_bands` 凍結在最後一幀而不是淡出 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 本機未重現凍結；已加防護 |
+| C-10 | Low | 音訊重建、COM 呼叫與 `captureThread.Join()` 同步跑在串流迴圈內，任一處卡住就會凍結整個 helper 串流 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] worker thread；卡住 20 秒即結束 helper 由 app 重啟，卡住情況未實測 |
+| C-11 | Low | 持續性故障下的重建風暴 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 未實測 |
+| C-12 | Low | `TryStartCapture` 失敗路徑沒有釋放已建立的 `MMDevice` / `WasapiLoopbackCapture` | Code | Fixed |  | [G6-AUDIO-2026-11-29] exclusive 佔用未實測 |
+| C-13 | Low | 分析參數綁定在「FFT 幀」而非時間 / 頻率 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 192 kHz 實機重現並驗證 |
+| C-20 | Nit | `OnDefaultDeviceChanged` 不分 role，Communications 預設裝置變更也會重建 capture | Code | Fixed |  | [G6-AUDIO-2026-11-29] |
+| C-23 | Nit | 良性資料競爭 | Code | Fixed |  | [G6-AUDIO-2026-11-29] |
+| C-24 | Nit | 文件 / 註解漂移（csproj、SensorContracts、ARCHITECTURE、AudioProvider 摘要） | Code | Fixed |  | [G6-AUDIO-2026-11-29] |
 
 ## G7 — 鍵盤 hook 與 scan code
 

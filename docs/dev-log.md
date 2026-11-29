@@ -12,6 +12,27 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Audio capture, audit group G6 [G6-AUDIO-2026-11-29]
+
+- **Analysis (C-13, C-04):** `Core/Audio/AudioAnalyzer`, with its own FFT. Two windows: 4 times the length for bands too
+  close for the short one, and every band owns its bins. Smoothing and gain are in seconds, so they no longer change with
+  the sample rate. Samples that are not finite count as silence; PCM 16, 24 and 32 are read, other formats refused.
+- **Capture (C-05, C-11, C-12, C-20, C-23):** a request counter, so one that comes during a rebuild is not lost; a device
+  that plays while no data comes is rebuilt; every attempt delays the next (250 ms doubling to 30 s) until a capture
+  lasts 5 s; a failed start releases what it made; the default device of the console role alone counts.
+- **Isolation (C-10, C-06):** one worker thread owns the audio objects, so a slow device does not hold up the metrics. A
+  worker that hangs for 20 s ends the helper, and the app starts another. Without data the analyzer is fed silence.
+- **Comments (C-24):** the helper's csproj and ARCHITECTURE.
+- **Verified:** 50 tests added, 229 of 229 pass (tones in every band at eight sample rates, the fade time, abnormal
+  samples). On the real 192 kHz USB output, a quiet tone: at 50 Hz bands 0-7 were one value (0.35) and gone after 0.2 s;
+  now eight values with the peak in band 1 (50 Hz) and 2 (60 Hz), and 0.04 after 0.5 s. The AOT build runs on the real
+  keyboard; settings byte-identical.
+- **Not reproduced:** C-06. On this PC the old levels faded after the stream was closed.
+- **Not verified:** power-cycling or switching the USB DAC, an exclusive-mode player, a driver that hangs, and how the
+  new spectrum looks with music.
+
+-----
+
 ## 2026-11-29 (unreleased) — Sensor pipe and helper, audit group G5 [G5-SENSORS-2026-11-29]
 
 - **Roles turned round (C-07, C-08, C-02):** the app is the pipe's server (`SensorHelperFeed`). Each start of the helper
