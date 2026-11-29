@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Ipc;
+using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.Windows;
 
@@ -14,6 +15,17 @@ namespace RSS_II_RGB.Windows;
 /// </summary>
 public sealed class NamedPipeSensorFeed : ISensorFeed
 {
+    private readonly FailureLog _connectFailures;
+
+    // Never reset: a helper that drops every connection must not log each round.
+    private readonly FailureLog _events;
+
+    public NamedPipeSensorFeed(ILogSink log)
+    {
+        _connectFailures = new FailureLog(log);
+        _events = new FailureLog(log);
+    }
+
     public async IAsyncEnumerable<SensorSample> ReadAsync([EnumeratorCancellation] CancellationToken ct = default)
     {
         while (!ct.IsCancellationRequested)
@@ -25,6 +37,8 @@ public sealed class NamedPipeSensorFeed : ISensorFeed
                 continue;
             }
 
+            _connectFailures.Reset();
+            _events.Report(LogLevel.Info, "Sensor pipe connected.");
             using (client)
             using (var reader = new StreamReader(client, Encoding.UTF8))
             {
@@ -33,6 +47,7 @@ public sealed class NamedPipeSensorFeed : ISensorFeed
                     LineResult result = await ReadLineAsync(reader, ct);
                     if (result.Eof)
                     {
+                        _events.Report(LogLevel.Info, "Sensor pipe closed.");
                         break;
                     }
                     if (result.Sample is SensorSample sample)
@@ -46,7 +61,7 @@ public sealed class NamedPipeSensorFeed : ISensorFeed
         }
     }
 
-    private static async Task<NamedPipeClientStream?> ConnectAsync(CancellationToken ct)
+    private async Task<NamedPipeClientStream?> ConnectAsync(CancellationToken ct)
     {
         var client = new NamedPipeClientStream(".", CoreConstants.SensorPipeName,
             PipeDirection.In, PipeOptions.Asynchronous);
@@ -55,16 +70,20 @@ public sealed class NamedPipeSensorFeed : ISensorFeed
             await client.ConnectAsync(2000, ct);
             return client;
         }
-        catch
+        catch (Exception ex)
         {
             client.Dispose();
+            if (!ct.IsCancellationRequested)
+            {
+                _connectFailures.Report(LogLevel.Warning, "Could not connect to the sensor helper.", ex);
+            }
             return null;
         }
     }
 
     private readonly record struct LineResult(SensorSample? Sample, bool Eof);
 
-    private static async Task<LineResult> ReadLineAsync(StreamReader reader, CancellationToken ct)
+    private async Task<LineResult> ReadLineAsync(StreamReader reader, CancellationToken ct)
     {
         string? line;
         try
@@ -85,9 +104,10 @@ public sealed class NamedPipeSensorFeed : ISensorFeed
         {
             return new LineResult(JsonSerializer.Deserialize(line, SensorJsonContext.Default.SensorSample), Eof: false);
         }
-        catch
+        catch (Exception ex)
         {
-            return new LineResult(null, Eof: false); // skip a bad line
+            _events.Report(LogLevel.Warning, "Skipped a sensor line that could not be read.", ex);
+            return new LineResult(null, Eof: false);
         }
     }
 

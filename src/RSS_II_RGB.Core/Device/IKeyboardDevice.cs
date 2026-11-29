@@ -44,6 +44,9 @@ public interface IKeyboardDevice : IAsyncDisposable
 /// <summary>Finds and opens the target keyboard.</summary>
 public interface IKeyboardDeviceFactory
 {
-    /// <summary>Locate the Scope II control interface and open it, or null if not found / in use.</summary>
+    /// <summary>
+    /// Locate the Scope II control interface and open it, or null if there is none. Throws
+    /// <see cref="KeyboardInUseException"/> when it is there but taken.
+    /// </summary>
     Task<IKeyboardDevice?> FindAsync(CancellationToken ct = default);
 }

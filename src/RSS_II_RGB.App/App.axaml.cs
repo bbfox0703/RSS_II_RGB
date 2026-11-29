@@ -34,7 +34,7 @@ public partial class App : Application
             _controller = new KeyboardController(log, sensors);
             _settings = new SettingsService(log);
             var startup = new Win32StartupManager(AppConstants.StartupRegistryValueName, AppConstants.StartMinimizedArg);
-            var viewModel = new MainViewModel(_controller, _settings, startup);
+            var viewModel = new MainViewModel(_controller, _settings, startup, log);
 
             var mainWindow = new MainWindow { DataContext = viewModel };
             desktop.MainWindow = mainWindow;

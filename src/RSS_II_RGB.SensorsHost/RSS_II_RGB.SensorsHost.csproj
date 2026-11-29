@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RSS_II_RGB.Core\RSS_II_RGB.Core.csproj" />
+    <ProjectReference Include="..\RSS_II_RGB.Windows\RSS_II_RGB.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>

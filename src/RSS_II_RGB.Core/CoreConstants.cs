@@ -44,6 +44,11 @@ public static class CoreConstants
     // ----- Render loop -----
     public const int DefaultTargetFps = 40; // device sustains ~42 FPS
 
+    // ----- Logging -----
+    // One folder under Logs\ per process.
+    public const string LogComponentApp = "App";
+    public const string LogComponentSensorsHost = "SensorsHost";
+
     // ----- IPC -----
     // Named pipe between the main app and the non-AOT SensorsHost helper.
     public const string SensorPipeName = "RSS_II_RGB.sensors";

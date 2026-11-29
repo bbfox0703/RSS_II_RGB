@@ -4,6 +4,7 @@ using NAudio.Dsp;
 using NAudio.Wave;
 using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Ipc;
+using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.SensorsHost;
 
@@ -43,6 +44,7 @@ internal sealed class AudioProvider : ISensorProvider
     private const long RetryBackoffMs = 1000;       // wait this long between (re)connect attempts
     private const long HealthCheckIntervalMs = 1000; // throttle for the default-endpoint poll
 
+    private readonly FailureLog _failures;
     private readonly object _gate = new();        // guards _bands
     private readonly object _captureLock = new();  // serialises capture create/teardown
     private readonly float[] _accum = new float[FftSize];
@@ -60,6 +62,11 @@ internal sealed class AudioProvider : ISensorProvider
     private volatile bool _disposed;
     private long _nextRetryTick;       // Environment.TickCount64 before which we won't retry
     private long _nextHealthCheckTick; // Environment.TickCount64 of the next default-endpoint poll
+
+    public AudioProvider(ILogSink log)
+    {
+        _failures = new FailureLog(log);
+    }
 
     public void Start()
     {
@@ -118,9 +125,10 @@ internal sealed class AudioProvider : ISensorProvider
                 _enumerator.RegisterEndpointNotificationCallback(client);
                 _notifications = client;
             }
-            catch
+            catch (Exception ex)
             {
                 _notifications = null;
+                _failures.Report(LogLevel.Warning, "No audio device notifications.", ex);
             }
         }
     }
@@ -152,9 +160,11 @@ internal sealed class AudioProvider : ISensorProvider
                 _capture = capture;
                 ResetAnalysis();
                 _capturing = true;
+                _failures.Report(LogLevel.Info, $"Audio capture started: {capture.WaveFormat}.");
             }
-            catch
+            catch (Exception ex)
             {
+                _failures.Report(LogLevel.Warning, "Audio capture could not start.", ex);
                 // No render device right now (e.g. the USB card is still powering up).
                 // Stay dark and try again after the backoff.
                 _capture = null;
@@ -174,6 +184,10 @@ internal sealed class AudioProvider : ISensorProvider
         if (_disposed)
         {
             return;
+        }
+        if (e.Exception is not null)
+        {
+            _failures.Report(LogLevel.Warning, "Audio capture stopped.", e.Exception);
         }
         RequestRestart();
     }
@@ -210,8 +224,9 @@ internal sealed class AudioProvider : ISensorProvider
                 RequestRestart(); // default render device changed under us
             }
         }
-        catch
+        catch (Exception ex)
         {
+            _failures.Report(LogLevel.Warning, "No default render device.", ex);
             RequestRestart(); // no usable default render endpoint right now
         }
     }

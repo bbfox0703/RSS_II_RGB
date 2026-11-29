@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using RSS_II_RGB.Core.Ipc;
+using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.App;
 
@@ -31,7 +32,7 @@ internal sealed record GifImportOutcome
 /// </summary>
 internal static class GifImportService
 {
-    public static async Task<GifImportOutcome> ImportAsync(Window owner, string? lastSource, int[]? lastCrop,
+    public static async Task<GifImportOutcome> ImportAsync(Window owner, string? lastSource, int[]? lastCrop, ILogSink log,
                                                            Action<string>? onStatus = null)
     {
         IReadOnlyList<IStorageFile> files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -50,7 +51,7 @@ internal static class GifImportService
             return GifImportOutcome.Failed("The selected file has no local path.");
         }
 
-        (Bitmap bitmap, PixelSize size)? preview = await LoadFirstFrameAsync(gifPath);
+        (Bitmap bitmap, PixelSize size)? preview = await LoadFirstFrameAsync(gifPath, log);
         if (preview is null)
         {
             return GifImportOutcome.Failed("Could not read the GIF.");
@@ -88,7 +89,7 @@ internal static class GifImportService
             CropHeight = crop.Value.Height,
         };
 
-        GifBakeResult result = await RunBakeAsync(request);
+        GifBakeResult result = await RunBakeAsync(request, log);
         if (!result.Success)
         {
             return GifImportOutcome.Failed(result.Error ?? "Bake failed.");
@@ -114,7 +115,7 @@ internal static class GifImportService
 
     // Try Avalonia's built-in (Skia) decoder for the first frame; fall back to the
     // helper extracting a PNG if Avalonia can't open the GIF directly.
-    private static async Task<(Bitmap bitmap, PixelSize size)?> LoadFirstFrameAsync(string gifPath)
+    private static async Task<(Bitmap bitmap, PixelSize size)?> LoadFirstFrameAsync(string gifPath, ILogSink log)
     {
         try
         {
@@ -154,8 +155,9 @@ internal static class GifImportService
             var bmp = new Bitmap(png); // reads fully into memory; the temp file can go
             return (bmp, bmp.PixelSize);
         }
-        catch
+        catch (Exception ex)
         {
+            log.Log(LogLevel.Warning, "GIF preview failed.", ex);
             return null;
         }
         finally
@@ -164,7 +166,7 @@ internal static class GifImportService
         }
     }
 
-    private static async Task<GifBakeResult> RunBakeAsync(GifBakeRequest request)
+    private static async Task<GifBakeResult> RunBakeAsync(GifBakeRequest request, ILogSink log)
     {
         string? exe = LocateHelper();
         if (exe is null)
@@ -193,10 +195,15 @@ internal static class GifImportService
             string stdout = await proc.StandardOutput.ReadToEndAsync();
             await proc.WaitForExitAsync();
 
+            if (proc.ExitCode != 0)
+            {
+                log.Log(LogLevel.Warning, $"GifBakeHost ended with exit code {proc.ExitCode}.");
+            }
             return ParseResult(stdout) ?? new GifBakeResult { Success = false, Error = "No result from GifBakeHost." };
         }
         catch (Exception ex)
         {
+            log.Log(LogLevel.Warning, "Running GifBakeHost failed.", ex);
             return new GifBakeResult { Success = false, Error = ex.Message };
         }
         finally

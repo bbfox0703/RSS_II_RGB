@@ -1,3 +1,4 @@
+using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Animation;
 using RSS_II_RGB.Core.Device;
 using RSS_II_RGB.Core.Effects;
@@ -20,8 +21,14 @@ namespace RSS_II_RGB.App;
 internal sealed class KeyboardController : IAsyncDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan MaxRetryInterval = TimeSpan.FromSeconds(30);
+
+    // A connection that lasted this long was a working one, so its loss is an unplug and not a failed connect.
+    private static readonly TimeSpan StableConnection = TimeSpan.FromSeconds(10);
 
     private readonly ILogSink _log;
+    private readonly FailureLog _failures;
+    private readonly RetryBackoff _retry = new(PollInterval, MaxRetryInterval);
     private readonly SensorState _sensors;
     private IKeyboardDevice? _device;
     private Win32KeyboardHook? _hook;
@@ -35,6 +42,7 @@ internal sealed class KeyboardController : IAsyncDisposable
     private CancellationTokenSource? _lifecycleCts;
     private Task? _lifecycleTask;
     private volatile bool _connected;
+    private volatile bool _inUse;
 
     // Composed state.
     private EffectChoice _globalEffect = EffectChoice.Rainbow;
@@ -47,6 +55,7 @@ internal sealed class KeyboardController : IAsyncDisposable
     public KeyboardController(ILogSink log, SensorState sensors)
     {
         _log = log;
+        _failures = new FailureLog(log);
         _sensors = sensors;
     }
 
@@ -57,6 +66,9 @@ internal sealed class KeyboardController : IAsyncDisposable
 
     /// <summary>True while a keyboard is open and being driven.</summary>
     public bool IsConnected => _connected;
+
+    /// <summary>True while a keyboard is there but another program holds it.</summary>
+    public bool IsInUse => _inUse;
 
     /// <summary>Raised (on a background thread) whenever the connection state changes.</summary>
     public event Action? StateChanged;
@@ -144,6 +156,7 @@ internal sealed class KeyboardController : IAsyncDisposable
         while (!ct.IsCancellationRequested)
         {
             IKeyboardDevice? device = null;
+            bool inUse = false;
             try
             {
                 device = await factory.FindAsync(ct).ConfigureAwait(false);
@@ -152,17 +165,30 @@ internal sealed class KeyboardController : IAsyncDisposable
             {
                 break;
             }
+            catch (KeyboardInUseException ex)
+            {
+                inUse = true;
+                _failures.Report(LogLevel.Warning, "Another program holds the keyboard.", ex);
+            }
             catch (Exception ex)
             {
-                _log.Log(LogLevel.Error, "Keyboard detection failed.", ex);
+                _failures.Report(LogLevel.Error, "Keyboard detection failed.", ex);
+            }
+
+            if (inUse != _inUse)
+            {
+                _inUse = inUse;
+                StateChanged?.Invoke();
             }
 
             if (device is null)
             {
+                _retry.Reset(); // the next keyboard to appear is a new one
                 await DelaySafe(PollInterval, ct).ConfigureAwait(false); // sleep, then re-detect
                 continue;
             }
 
+            long connectedAt = 0;
             try
             {
                 _device = device;
@@ -184,6 +210,7 @@ internal sealed class KeyboardController : IAsyncDisposable
                 _engineTask = Task.Run(() => engine.RunAsync(engineCt));
 
                 _connected = true;
+                connectedAt = Environment.TickCount64;
                 _log.Log(LogLevel.Info, $"Connected. Firmware {Firmware}, layout {LayoutId}.");
                 Rebuild();
                 StateChanged?.Invoke();
@@ -197,7 +224,7 @@ internal sealed class KeyboardController : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _log.Log(LogLevel.Error, "Keyboard connection failed.", ex);
+                _failures.Report(LogLevel.Error, "Keyboard connection failed.", ex);
             }
 
             await TeardownConnectionAsync().ConfigureAwait(false);
@@ -207,13 +234,22 @@ internal sealed class KeyboardController : IAsyncDisposable
                 break;
             }
 
+            bool wasConnected = _connected;
             _connected = false;
             Firmware = "";
             LayoutId = -1;
-            _log.Log(LogLevel.Warning, "Keyboard disconnected — searching…");
-            StateChanged?.Invoke();
+            if (wasConnected)
+            {
+                _log.Log(LogLevel.Warning, "Keyboard disconnected — searching…");
+                StateChanged?.Invoke();
+                if (Environment.TickCount64 - connectedAt >= StableConnection.TotalMilliseconds)
+                {
+                    _failures.Reset();
+                    _retry.Reset();
+                }
+            }
 
-            await DelaySafe(PollInterval, ct).ConfigureAwait(false);
+            await DelaySafe(_retry.Next(), ct).ConfigureAwait(false);
         }
     }
 

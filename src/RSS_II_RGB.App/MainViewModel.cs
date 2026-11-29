@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RSS_II_RGB.Core.Logging;
 using RSS_II_RGB.Core.Animation;
 using RSS_II_RGB.Core.Rendering;
 using RSS_II_RGB.Core.Startup;
@@ -19,6 +20,7 @@ internal sealed partial class MainViewModel : ObservableObject
 {
     private readonly KeyboardController _controller;
     private readonly SettingsService _settings;
+    private readonly ILogSink _log;
     private readonly IStartupManager _startup;
     private bool _ready;
     private bool _loading;
@@ -128,8 +130,9 @@ internal sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private string _gifStatusText = L.GifNone;
 
-    public MainViewModel(KeyboardController controller, SettingsService settings, IStartupManager startup)
+    public MainViewModel(KeyboardController controller, SettingsService settings, IStartupManager startup, ILogSink log)
     {
+        _log = log;
         _controller = controller;
         _settings = settings;
         _startup = startup;
@@ -219,7 +222,7 @@ internal sealed partial class MainViewModel : ObservableObject
         IsConnected = _controller.IsConnected;
         StatusText = _controller.IsConnected
             ? string.Format(CultureInfo.InvariantCulture, L.StatusConnectedFormat, _controller.Firmware)
-            : L.StatusSearching;
+            : _controller.IsInUse ? L.StatusInUse : L.StatusSearching;
     });
 
     [RelayCommand]
@@ -246,8 +249,9 @@ internal sealed partial class MainViewModel : ObservableObject
             string name = string.IsNullOrEmpty(s.GifSourcePath) ? "" : Path.GetFileName(s.GifSourcePath);
             GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportedFormat, name, anim.Frames.Count);
         }
-        catch
+        catch (Exception ex)
         {
+            _log.Log(LogLevel.Warning, "Could not load the imported animation.", ex);
             GifStatusText = L.GifNone;
         }
     }
@@ -257,13 +261,14 @@ internal sealed partial class MainViewModel : ObservableObject
     {
         AppSettings s = _settings.Settings;
         GifImportOutcome outcome = await GifImportService.ImportAsync(
-            owner, s.GifSourcePath, s.GifCrop, status => GifStatusText = status);
+            owner, s.GifSourcePath, s.GifCrop, _log, status => GifStatusText = status);
         if (outcome.Cancelled)
         {
             return;
         }
         if (!outcome.Success)
         {
+            _log.Log(LogLevel.Warning, $"GIF import failed: {outcome.Error}");
             GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportFailedFormat, outcome.Error);
             return;
         }
@@ -282,6 +287,7 @@ internal sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _log.Log(LogLevel.Error, "Could not use the imported animation.", ex);
             GifStatusText = string.Format(CultureInfo.InvariantCulture, L.GifImportFailedFormat, ex.Message);
         }
     }

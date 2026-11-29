@@ -35,16 +35,27 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
 
         if (handle.IsInvalid)
         {
+            int error = Marshal.GetLastPInvokeError();
             handle.Dispose();
-            return Task.FromResult<IKeyboardDevice?>(null); // likely held by Armoury Crate / OpenRGB
+            if (IsInUse(error))
+            {
+                throw new KeyboardInUseException(error);
+            }
+            throw new Win32Exception(error, "Opening the keyboard failed.");
         }
 
         // Both supported PIDs (Scope II RX / NX) share the one layout profile.
         return Task.FromResult<IKeyboardDevice?>(new Win32KeyboardDevice(handle, ScopeIILayout.Profile));
     }
 
+    private static bool IsInUse(int error)
+        => error is WindowsConstants.ERROR_SHARING_VIOLATION or WindowsConstants.ERROR_ACCESS_DENIED;
+
+    // Throws when the interface may be there: an exclusive holder refuses even the open that asks for no access, so
+    // the usage that would identify the interface cannot be read.
     private static string? FindControlInterfacePath()
     {
+        int inUseError = 0;
         NativeMethods.HidD_GetHidGuid(out Guid hidGuid);
 
         nint set = NativeMethods.SetupDiGetClassDevsW(in hidGuid, 0, 0,
@@ -81,7 +92,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
 
                 // The same interface exposes several collections; confirm the
                 // vendor control one via its HID usage page.
-                if (MatchesControlUsage(path))
+                if (MatchesControlUsage(path, ref inUseError))
                 {
                     return path;
                 }
@@ -92,6 +103,10 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
             NativeMethods.SetupDiDestroyDeviceInfoList(set);
         }
 
+        if (inUseError != 0)
+        {
+            throw new KeyboardInUseException(inUseError);
+        }
         return null;
     }
 
@@ -122,7 +137,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
         }
     }
 
-    private static bool MatchesControlUsage(string path)
+    private static bool MatchesControlUsage(string path, ref int inUseError)
     {
         using SafeFileHandle h = NativeMethods.CreateFileW(
             path, 0,
@@ -130,6 +145,11 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
             0, NativeMethods.OPEN_EXISTING, 0, 0);
         if (h.IsInvalid)
         {
+            int error = Marshal.GetLastPInvokeError();
+            if (IsInUse(error))
+            {
+                inUseError = error;
+            }
             return false;
         }
 

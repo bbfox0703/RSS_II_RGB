@@ -1,4 +1,5 @@
 using Avalonia;
+using RSS_II_RGB.Core;
 using RSS_II_RGB.Windows;
 
 namespace RSS_II_RGB.App;
@@ -31,7 +32,7 @@ internal static class Program
         }
 
         // Outlives every component that logs, so it is disposed here and not by one of them.
-        using var log = new RotatingFileLogSink();
+        using var log = new RotatingFileLogSink(CoreConstants.LogComponentApp);
         UnhandledExceptionLog.Attach(log);
 
         Configure(AppBuilder.Configure(() => new App(log))).StartWithClassicDesktopLifetime(args);

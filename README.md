@@ -164,7 +164,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design rationale.
 
 - **Settings:** `%LOCALAPPDATA%\RSS_II_RGB\settings.json` (effect, overlays,
   colour, brightness, audio sensitivity, zones, and metric overlay config).
-- **Logs:** `%LOCALAPPDATA%\RSS_II_RGB\Logs\` — 4‑file rotation, 8 MB each.
+- **Logs:** `%LOCALAPPDATA%\RSS_II_RGB\Logs\App\` and `…\Logs\SensorsHost\` — 4‑file rotation, 8 MB each.
 
 > `vendor/openrgb` is a read‑only reference clone (the Direct/HID protocol came
 > from its TUF‑keyboard driver); recreate it with `vendor/update_vendors.ps1`. It

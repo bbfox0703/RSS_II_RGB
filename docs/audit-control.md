@@ -64,12 +64,12 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| E-06 | Medium | log 輪替失敗時例外從 `Log()` 拋出，日誌永久停止，還可能讓 lifecycle 迴圈死掉 | Code | Open |  |  |
-| A-10 | Low | 裝置找得到但開不起來（被 Armoury Crate 獨佔）時沒有任何診斷，UI 只會一直「搜尋中」 | Code | Open |  |  |
-| C-16 | Low | 可觀測性為零 | Code | Open |  |  |
-| D-09 | Low | GIF 匯入或載入失敗都沒有寫入日誌 | Code | Open |  |  |
-| E-11 | Low | 規則 6 | Code | Open |  |  |
-| E-19 | Low | 裝置找得到但連線失敗時，每 2 秒重開裝置並記一筆含 stack 的 Error log | Code | Open |  |  |
+| E-06 | Medium | log 輪替失敗時例外從 `Log()` 拋出，日誌永久停止，還可能讓 lifecycle 迴圈死掉 | Code | Fixed |  | [G3-LOGGING-2026-11-29] |
+| A-10 | Low | 裝置找得到但開不起來（被 Armoury Crate 獨佔）時沒有任何診斷，UI 只會一直「搜尋中」 | Code | Fixed |  | [G3-LOGGING-2026-11-29] 實機：獨佔時連用途查詢的開啟都被拒，報告所指的位置不會執行到 |
+| C-16 | Low | 可觀測性為零 | Code | Fixed |  | [G3-LOGGING-2026-11-29] 第二個 helper 寫不到同一個 log，見 C-08 |
+| D-09 | Low | GIF 匯入或載入失敗都沒有寫入日誌 | Code | Fixed |  | [G3-LOGGING-2026-11-29] |
+| E-11 | Low | 規則 6 | Code | Fixed |  | [G3-LOGGING-2026-11-29] `Logs\App`、`Logs\SensorsHost`；程式不自動清舊檔 |
+| E-19 | Low | 裝置找得到但連線失敗時，每 2 秒重開裝置並記一筆含 stack 的 Error log | Code | Fixed |  | [G3-LOGGING-2026-11-29] 2 s → 30 s 退避 |
 
 ## G4 — Render engine 與 compositor
 

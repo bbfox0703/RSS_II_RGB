@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using RSS_II_RGB.Core;
 using RSS_II_RGB.Core.Ipc;
+using RSS_II_RGB.Core.Logging;
+using RSS_II_RGB.Windows;
 
 namespace RSS_II_RGB.SensorsHost;
 
@@ -12,14 +14,21 @@ namespace RSS_II_RGB.SensorsHost;
 // of the AOT main app.
 internal static class Program
 {
+    private static readonly ILogSink Log = new RotatingFileLogSink(CoreConstants.LogComponentSensorsHost);
+    private static readonly FailureLog Failures = new(Log);
+
     private static readonly ISensorProvider[] Providers =
     {
-        new SystemMetricsProvider(),
-        new AudioProvider(),
+        new SystemMetricsProvider(Log),
+        new AudioProvider(Log),
     };
 
     private static async Task Main(string[] args)
     {
+        Log.Log(LogLevel.Info, $"Started, process {Environment.ProcessId}.");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Log.Log(LogLevel.Error, "Unhandled exception.", e.ExceptionObject as Exception);
+
         // Exit if the parent app goes away (no orphaned helper holding the pipe).
         if (args.Length > 0 && int.TryParse(args[0], out int parentPid))
         {
@@ -37,8 +46,9 @@ internal static class Program
             {
                 await ServeOneClientAsync();
             }
-            catch
+            catch (Exception ex)
             {
+                Failures.Report(LogLevel.Warning, "The sensor stream ended.", ex);
                 await Task.Delay(500);
             }
         }
@@ -76,9 +86,10 @@ internal static class Program
             await parent.WaitForExitAsync();
             Environment.Exit(0); // exit only once the parent has actually exited
         }
-        catch
+        catch (Exception ex)
         {
             // Couldn't attach to the parent — keep running rather than exit.
+            Log.Log(LogLevel.Warning, "Could not watch the parent process.", ex);
         }
     }
 }

@@ -55,7 +55,7 @@ internal sealed class SensorService : IAsyncDisposable
         }
 
         _cts = new CancellationTokenSource();
-        _pump = Task.Run(() => PumpAsync(new NamedPipeSensorFeed(), _cts.Token));
+        _pump = Task.Run(() => PumpAsync(new NamedPipeSensorFeed(_log), _cts.Token));
         _log.Log(LogLevel.Info, "SensorsHost started.");
     }
 

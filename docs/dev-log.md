@@ -12,6 +12,25 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Logging, audit group G3 [G3-LOGGING-2026-11-29]
+
+- **Sink (E-06, E-11):** each process logs to its own folder (`Logs\App`, `Logs\SensorsHost`). `Log` never throws, reopens
+  after a failure, and a rotation that fails is retried; the active file starts over at twice its size, so the disk use
+  stays bounded. The app does not remove the loose files an older version left.
+- **Repeated failures (E-19, C-16):** `FailureLog` logs a failure in full once, then at powers of two. A keyboard that
+  cannot be connected is retried after 2 s, doubling to 30 s; "disconnected" is logged for a connection that existed.
+- **In use (A-10):** `FindAsync` throws `KeyboardInUseException`, which is logged and shown in the window. On the real
+  keyboard an exclusive holder refuses even the open that reads the usage, so that open reports it too.
+- **Where nothing was logged (C-16, D-09):** the sensor helper, the pipe feed, the GIF import and the animation load.
+- **Verified:** 10 tests added, 125 of 125 pass. Isolated copy with a keyboard that never answers, 40 s: before, 20 errors
+  with stack traces and 20 "disconnected" lines; after, 3 errors and none. AOT build on the real keyboard, held by
+  another process: the window says so, and it connects when the holder lets go. Settings byte-identical.
+- **Not verified:** a full disk, and the GIF log lines (no GIF was imported).
+- **A trap:** Bash here runs inside the Claude app's package, where AppData writes go to a private copy under
+  `Packages`. PowerShell sees the real folder; check AppData from there.
+
+-----
+
 ## 2026-11-29 (unreleased) — Settings validation and crash loops, audit group G2 [G2-SETTINGS-2026-11-29]
 
 - **Invalid values (E-03, E-04, E-20):** the settings are normalized on load (nulls, non-finite and out-of-range numbers,

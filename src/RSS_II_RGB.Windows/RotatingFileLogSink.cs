@@ -4,28 +4,35 @@ using RSS_II_RGB.Core.Logging;
 namespace RSS_II_RGB.Windows;
 
 /// <summary>
-/// Writes logs to %LOCALAPPDATA%\RSS_II_RGB\Logs\ with 4-file rotation, 8 MB max
-/// each (CLAUDE.md rules 6/7). Thread-safe; writes are low-volume (engine start/
-/// stop and errors, not the render hot path), so a lock is sufficient.
+/// Writes a component's log to its own folder under %LOCALAPPDATA%\RSS_II_RGB\Logs\, with 4-file rotation, 8 MB
+/// each (CLAUDE.md rule 6). Thread-safe; writes are low-volume, so a lock is sufficient.
+/// Logging never throws, and a failure is retried on a later line: a full disk or a locked file must not reach the
+/// code that logs.
 /// </summary>
 public sealed class RotatingFileLogSink : ILogSink, IDisposable
 {
-    private const long MaxBytes = 8 * 1024 * 1024;
     private const int FileCount = 4;
-    private const string BaseName = "rss.log";
 
     private readonly object _gate = new();
     private readonly string _directory;
     private readonly string _activePath;
+    private readonly long _maxBytes;
     private StreamWriter? _writer;
+    private long _rotateAt;
+    private bool _disposed;
 
-    public RotatingFileLogSink()
+    public RotatingFileLogSink(string component) : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        WindowsConstants.AppDataFolder, WindowsConstants.LogFolder, component), WindowsConstants.LogMaxBytes)
     {
-        string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        _directory = Path.Combine(root, "RSS_II_RGB", "Logs");
-        Directory.CreateDirectory(_directory);
-        _activePath = Path.Combine(_directory, BaseName);
-        OpenWriter();
+    }
+
+    internal RotatingFileLogSink(string directory, long maxBytes)
+    {
+        _directory = directory;
+        _activePath = Path.Combine(directory, WindowsConstants.LogBaseName + WindowsConstants.LogExtension);
+        _maxBytes = maxBytes;
+        _rotateAt = maxBytes;
     }
 
     public void Log(LogLevel level, string message, Exception? exception = null)
@@ -36,13 +43,24 @@ public sealed class RotatingFileLogSink : ILogSink, IDisposable
 
         lock (_gate)
         {
-            if (_writer is null)
+            if (_disposed)
             {
                 return;
             }
-
-            RotateIfNeeded();
-            _writer.WriteLine(line);
+            try
+            {
+                if (_writer is not null && _writer.BaseStream.Length >= _rotateAt)
+                {
+                    Rotate();
+                }
+                _writer ??= OpenWriter(FileMode.Append);
+                _writer.WriteLine(line);
+            }
+            catch
+            {
+                // Nowhere to report it: this is the log. The next line opens the file again.
+                CloseWriter();
+            }
         }
     }
 
@@ -50,44 +68,57 @@ public sealed class RotatingFileLogSink : ILogSink, IDisposable
     {
         lock (_gate)
         {
-            _writer?.Dispose();
-            _writer = null;
+            _disposed = true;
+            CloseWriter();
         }
     }
 
     private static string Timestamp() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
 
-    private void OpenWriter()
+    private StreamWriter OpenWriter(FileMode mode)
     {
-        _writer = new StreamWriter(_activePath, append: true, Encoding.UTF8) { AutoFlush = true };
+        Directory.CreateDirectory(_directory);
+        var stream = new FileStream(_activePath, mode, FileAccess.Write, FileShare.Read | FileShare.Delete);
+        return new StreamWriter(stream, Encoding.UTF8) { AutoFlush = true };
     }
 
-    private void RotateIfNeeded()
+    private void CloseWriter()
     {
-        if (_writer is null || _writer.BaseStream.Length < MaxBytes)
-        {
-            return;
-        }
-
-        _writer.Dispose();
+        try { _writer?.Dispose(); } catch { /* the stream is already broken */ }
         _writer = null;
-
-        // Drop the oldest, then shift rss.(n-1).log -> rss.n.log, rss.log -> rss.1.log.
-        string oldest = IndexedPath(FileCount - 1);
-        if (File.Exists(oldest))
-        {
-            File.Delete(oldest);
-        }
-        for (int i = FileCount - 2; i >= 1; i--)
-        {
-            MoveIfExists(IndexedPath(i), IndexedPath(i + 1));
-        }
-        MoveIfExists(_activePath, IndexedPath(1));
-
-        OpenWriter();
     }
 
-    private string IndexedPath(int index) => Path.Combine(_directory, $"rss.{index}.log");
+    // Another program can hold an archive open. The active file then keeps growing to twice its size while the
+    // move is retried, and starts over after that, so the disk use stays bounded.
+    private void Rotate()
+    {
+        long length = _writer!.BaseStream.Length;
+        CloseWriter();
+        try
+        {
+            for (int i = FileCount - 2; i >= 1; i--)
+            {
+                MoveIfExists(ArchivePath(i), ArchivePath(i + 1));
+            }
+            MoveIfExists(_activePath, ArchivePath(1));
+            _rotateAt = _maxBytes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (length >= 2 * _maxBytes)
+            {
+                _writer = OpenWriter(FileMode.Create);
+                _rotateAt = _maxBytes;
+            }
+            else
+            {
+                _rotateAt = length + _maxBytes / WindowsConstants.LogRotateRetryFraction;
+            }
+        }
+    }
+
+    private string ArchivePath(int index) => Path.Combine(
+        _directory, $"{WindowsConstants.LogBaseName}.{index}{WindowsConstants.LogExtension}");
 
     private static void MoveIfExists(string from, string to)
     {

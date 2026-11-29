@@ -32,6 +32,18 @@ internal static class WindowsConstants
     // The vendor control collection appears as interface 1 in the device path.
     public const string ControlInterfaceToken = "mi_01";
 
+    // CreateFile errors that mean the keyboard is there and somebody else has it.
+    public const int ERROR_ACCESS_DENIED = 5;
+    public const int ERROR_SHARING_VIOLATION = 32;
+
+    // Logs: %LOCALAPPDATA%\RSS_II_RGB\Logs\<component>\rss[.N].log
+    public const string AppDataFolder = "RSS_II_RGB";
+    public const string LogFolder = "Logs";
+    public const string LogBaseName = "rss";
+    public const string LogExtension = ".log";
+    public const long LogMaxBytes = 8 * 1024 * 1024;
+    public const int LogRotateRetryFraction = 128; // a failed rotation is tried again after this part of the size
+
     // How long a stop waits for the keyboard hook thread to end.
     public static readonly TimeSpan HookStopTimeout = TimeSpan.FromSeconds(2);
 }

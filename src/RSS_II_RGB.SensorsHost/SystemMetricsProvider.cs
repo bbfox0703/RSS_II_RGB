@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using RSS_II_RGB.Core.Ipc;
+using RSS_II_RGB.Core.Logging;
 
 namespace RSS_II_RGB.SensorsHost;
 
@@ -20,11 +21,19 @@ internal sealed class SystemMetricsProvider : ISensorProvider
     private ulong _prevTotal;
     private bool _haveCpuBaseline;
 
+    private readonly ILogSink _log;
+    private readonly FailureLog _failures;
     private nint _nvmlDevice;
     private bool _nvmlReady;
 
     private CancellationTokenSource? _cts;
     private Task? _loop;
+
+    public SystemMetricsProvider(ILogSink log)
+    {
+        _log = log;
+        _failures = new FailureLog(log);
+    }
 
     public void Start()
     {
@@ -131,9 +140,10 @@ internal sealed class SystemMetricsProvider : ISensorProvider
                 temp = t;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // driver/NVML hiccup — report no data this tick
+            // Driver/NVML hiccup — report no data this tick.
+            _failures.Report(LogLevel.Warning, "Reading the GPU failed.", ex);
         }
         return (util, temp);
     }
@@ -153,9 +163,10 @@ internal sealed class SystemMetricsProvider : ISensorProvider
             _nvmlDevice = device;
             _nvmlReady = true;
         }
-        catch
+        catch (Exception ex)
         {
             _nvmlReady = false; // no NVIDIA GPU / nvml.dll
+            _log.Log(LogLevel.Info, "NVML is not available; no GPU metrics.", ex);
         }
     }
 
