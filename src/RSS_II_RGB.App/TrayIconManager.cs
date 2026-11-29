@@ -41,6 +41,8 @@ internal sealed class TrayIconManager : IDisposable
             Menu = BuildMenu(),
         };
         _trayIcon.Clicked += (_, _) => ShowWindow();
+        // The native icon exists only while the application lists it.
+        TrayIcon.SetIcons(Application.Current!, new TrayIcons { _trayIcon });
 
         _window.Closing += OnClosing;
         _window.PropertyChanged += OnWindowPropertyChanged;
