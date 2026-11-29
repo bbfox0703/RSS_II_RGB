@@ -31,7 +31,7 @@ jobs:
         run: dotnet build RSS_II_RGB.slnx -c Release --no-restore
 
       - name: Test
-        run: dotnet test RSS_II_RGB.slnx -c Release --no-build
+        run: dotnet test --solution RSS_II_RGB.slnx -c Release --no-build
 
   release:
     needs: build-test                              # only release if build+test passed

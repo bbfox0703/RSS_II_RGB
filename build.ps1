@@ -274,7 +274,7 @@ if ($exitCode -eq 0 -and $Target -in "All", "App") {
 if ($exitCode -eq 0 -and $Target -in "All", "Test") {
     Write-Banner "Unit Tests"
     Write-Step "dotnet test ($Config)..."
-    & dotnet test $SLN -c $Config --nologo
+    & dotnet test --solution $SLN -c $Config --nologo
     if ($LASTEXITCODE -ne 0) { Write-Fail "Tests failed"; $exitCode = 1 } else { Write-Ok "All tests passed" }
 }
 

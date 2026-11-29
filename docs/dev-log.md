@@ -1,0 +1,37 @@
+# Dev Log
+
+Append-only history, newest first. Each entry is `## <date> (<version or "no code change">) — <title> [TAG-DATE]`, and
+says why, what changed, what was verified and what was not. A code comment cites the `[TAG]` and nothing more
+([comment-rules.md](comment-rules.md)).
+
+**Reading tip:** grep `^## ` for the index. When the file gets long, older entries move to
+`archive/dev-log-<yyyy-mm>.md`, and this paragraph names the ranges.
+
+> Current state is elsewhere: the design in [ARCHITECTURE.md](ARCHITECTURE.md), open issues and their order in
+> [audit-control.md](audit-control.md). This file records what shipped.
+
+-----
+
+## 2026-11-29 (no source change) — Avalonia 12, xUnit 4, uv, comment gates, audit control table [ENV-REFRESH-2026-11-29]
+
+- **Why:** the environment is brought up to date before the fixes of the 2026-11-28 audit start. No `.cs` or `.axaml`
+  file under `src/` or `tests/` changed.
+- **Avalonia 11.3.17 → 12.2.0**, the last stable 12. SkiaSharp (3.119.4) and HarfBuzzSharp (8.3.1.3) are left to flow
+  from Avalonia.Skia and Avalonia.HarfBuzz: NuGet's newest SkiaSharp is 4.158.0, which Avalonia 12.2.0 is not built
+  against. `Avalonia.Diagnostics` is removed: it has no version 12 and nothing called `AttachDevTools`.
+  CommunityToolkit.Mvvm 8.4.0 → 8.4.2.
+- **Tests:** xunit.v3 3.2.2 → 4.0.3, xunit.runner.visualstudio 3.1.4 → 4.0.1, Microsoft.NET.Test.Sdk 17.14.1 → 18.12.0.
+  `global.json` selects Microsoft.Testing.Platform, which xunit.v3 4 needs on the .NET 10 SDK; the command is now
+  `dotnet test --solution RSS_II_RGB.slnx` (build.ps1, the workflow and README follow). `coverlet.collector` is removed:
+  it is a VSTest data collector and does nothing under that runner.
+- **Python:** `pyproject.toml`, `uv.lock` and `.python-version` (3.12). The repo tracked no Python before, and neither
+  `build.ps1` nor `build.cmd` nor the vendor script calls it, so no build script was broken. The tools import the
+  standard library only, so no package of the old global set is needed here.
+- **Comments:** [comment-rules.md](comment-rules.md) and its gates are ported from UE5CEDumper, with the C++ / Lua / CE
+  parts left out and a plan-wording rule and a CLAUDE.md-rule check added. Baseline: 5 grandfathered lines in 4 files.
+- **Audit:** [audit-control.md](audit-control.md) tracks the 132 findings plus X-01 (Magick.NET advisories) and X-02
+  (SDK not pinned). F-14 is closed by this entry.
+- **Verified:** full clean rebuild through `build.ps1 -Mode Publish -Clean`: 0 errors, 75 of 75 tests, no IL / AOT / AVLN
+  warning; the remaining warnings are Magick.NET's NU1901 / NU1902. `RSS_II_RGB.App.exe` is 22.6 MB.
+- **Not verified:** the app was not launched on Avalonia 12 (an instance was running), and the release workflow was not
+  run. E-01 and E-02 describe Avalonia 11 lifetime behaviour and need re-checking on 12.

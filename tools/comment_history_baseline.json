@@ -1,0 +1,6 @@
+{
+  "src/RSS_II_RGB.App/EffectChoice.cs": 1,
+  "src/RSS_II_RGB.App/ZoneEditorViewModel.cs": 1,
+  "src/RSS_II_RGB.Core/Ipc/SensorContracts.cs": 1,
+  "src/RSS_II_RGB.SensorsHost/RSS_II_RGB.SensorsHost.csproj": 2
+}

@@ -1,0 +1,11 @@
+# Python environment of the repo's tools, managed by uv: `uv run python tools/<script>.py`.
+# The tools use the standard library; a package one imports is added with `uv add`.
+[project]
+name = "rss-ii-rgb-tools"
+version = "0"
+description = "Python environment for the RSS_II_RGB repository's tools"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false

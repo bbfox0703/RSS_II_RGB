@@ -436,3 +436,6 @@ FodyWeavers.xsd
 # build.cmd / build.ps1 outputs
 /dist/
 /build_log.txt
+
+# uv environment (recreate with `uv sync`)
+/.venv/

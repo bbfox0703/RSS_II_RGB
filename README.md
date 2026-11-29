@@ -133,7 +133,7 @@ only that base layer, so everything above it stays at full intensity.
 dotnet run --project src/RSS_II_RGB.App
 
 # Run the test suite
-dotnet test RSS_II_RGB.slnx
+dotnet test --solution RSS_II_RGB.slnx
 
 # Publish a Native AOT, trimmed build (~22 MB self-contained exe)
 dotnet publish src/RSS_II_RGB.App -r win-x64 -c Release
@@ -152,7 +152,7 @@ those pass — publishes a release zip automatically (see
 | --- | --- |
 | `src/RSS_II_RGB.Core` | Platform‑agnostic engine: per‑device `KeyboardProfile`, framebuffer, Direct‑packet builder, layered compositor, effects, render loop, and all interfaces. No OS calls. |
 | `src/RSS_II_RGB.Windows` | The only project that calls native OS APIs — raw Win32 HID (`hid.dll`/`setupapi.dll`) and the `WH_KEYBOARD_LL` hook (`user32.dll`), plus the rotating file log. All `[LibraryImport]`, AOT‑safe. |
-| `src/RSS_II_RGB.App` | Avalonia 11 host (single‑instance, tray icon, MVVM, compiled bindings), published as Native AOT. |
+| `src/RSS_II_RGB.App` | Avalonia 12 host (single‑instance, tray icon, MVVM, compiled bindings), published as Native AOT. |
 | `src/RSS_II_RGB.SensorsHost` | A separate **non‑AOT** helper that hosts the reflection‑heavy sensor/audio libraries (NAudio for audio; NVML/Win32 for metrics) and streams samples to the app over a named pipe. |
 | `src/RSS_II_RGB.GifBakeHost` | A separate **non‑AOT** helper that uses Magick.NET to decode/crop/downsample a GIF into a tiny `.kbanim` the app plays back. Keeps the native image library out of the AOT app. |
 | `tests/RSS_II_RGB.Core.Tests` | xUnit 3 unit tests for the pure logic. |
