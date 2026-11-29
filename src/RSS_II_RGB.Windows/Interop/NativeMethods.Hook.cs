@@ -11,6 +11,7 @@ internal static partial class NativeMethods
     public const int WM_SYSKEYDOWN = 0x0104;
     public const int WM_SYSKEYUP = 0x0105;
     public const uint WM_QUIT = 0x0012;
+    public const uint PM_NOREMOVE = 0x0000;
     public const uint LLKHF_EXTENDED = 0x01;
 
     // KBDLLHOOKSTRUCT field offsets: vkCode@0, scanCode@4, flags@8, time@12, dwExtraInfo@16.
@@ -39,6 +40,10 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial int GetMessageW(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool PeekMessageW(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

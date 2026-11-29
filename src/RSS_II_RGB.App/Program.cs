@@ -30,13 +30,19 @@ internal static class Program
             return 0;
         }
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        // Outlives every component that logs, so it is disposed here and not by one of them.
+        using var log = new RotatingFileLogSink();
+        UnhandledExceptionLog.Attach(log);
+
+        Configure(AppBuilder.Configure(() => new App(log))).StartWithClassicDesktopLifetime(args);
         return 0;
     }
 
-    // Avalonia configuration (also used by the visual designer).
-    public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    // The visual designer finds this by name.
+    public static AppBuilder BuildAvaloniaApp() => Configure(AppBuilder.Configure<App>());
+
+    private static AppBuilder Configure(AppBuilder builder)
+        => builder
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();

@@ -14,4 +14,7 @@ internal static class AppConstants
     // launch come up hidden in the tray (used by the auto-start registration).
     public const string StartupRegistryValueName = "RSS_II_RGB";
     public const string StartMinimizedArg = "--minimized";
+
+    // How long exit waits for cleanup. Windows ends a process that takes about 5 s to answer a session end.
+    public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(3);
 }

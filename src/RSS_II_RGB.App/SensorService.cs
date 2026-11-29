@@ -18,6 +18,7 @@ internal sealed class SensorService : IAsyncDisposable
     private Process? _helper;
     private CancellationTokenSource? _cts;
     private Task? _pump;
+    private int _disposed;
 
     public SensorService(SensorState state, ILogSink log)
     {
@@ -27,6 +28,10 @@ internal sealed class SensorService : IAsyncDisposable
 
     public void Start()
     {
+        if (_pump is not null || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
         string? exe = LocateHelper();
         if (exe is null)
         {
@@ -100,6 +105,10 @@ internal sealed class SensorService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
         _cts?.Cancel();
         if (_pump is not null)
         {

@@ -14,9 +14,9 @@ namespace RSS_II_RGB.Core.Engine;
 /// The software render loop. On a background task it drains key events, composites
 /// the layer stack into a frame, and streams it to the device — paced to a target
 /// FPS (the device write is the real throttle). Key events arrive lock-free from
-/// the hook thread.
+/// the hook thread. The device belongs to the caller, who disposes it after the run has ended.
 /// </summary>
-public sealed class RenderEngine : IAsyncDisposable
+public sealed class RenderEngine
 {
     private readonly IKeyboardDevice _device;
     private readonly Compositor _compositor;
@@ -157,6 +157,4 @@ public sealed class RenderEngine : IAsyncDisposable
             }
         }
     }
-
-    public ValueTask DisposeAsync() => _device.DisposeAsync();
 }

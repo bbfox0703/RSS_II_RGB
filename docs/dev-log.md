@@ -12,6 +12,30 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Shutdown and lifecycle, audit group G1 [G1-SHUTDOWN-2026-11-29]
+
+- **Session end (E-01):** closing the window is cancelled only when the user closes it. On Avalonia 12 a logoff arrives
+  as `ApplicationShutdown` and only a shutdown or restart as `OSShutdown`, so the test is for `WindowClosing` and not
+  against `OSShutdown`. Nothing irreversible runs before the shutdown is certain.
+- **Cleanup (E-02, C-17, E-14):** it moved from an `async void` `ShutdownRequested` handler to `Exit`, with a bounded
+  wait (3 s). `Shutdown()`, which the tray's Exit calls, never raises `ShutdownRequested`, so that path cleaned up
+  nothing. Disposal is idempotent, and `Program` owns the log sink.
+- **Unhandled exceptions (E-07):** AppDomain, unobserved-task and UI-dispatcher handlers write to the log. A faulted
+  keyboard lifecycle is logged and restarted.
+- **Lifecycle (E-08, B-07, E-27, A-07):** the lifecycle task alone owns the device, hook and engine; the engine's token is
+  linked to it and made first. The engine does not dispose the device. The hook can be restarted, and a cancelled start
+  no longer leaks its thread. The audit's "refuse a second hook instance" was not taken: until a failed hook is
+  non-fatal (A-05), refusing would keep the keyboard from connecting.
+- **Verified:** on an isolated copy (own mutex, pipe and folders, fake keyboard), before and after. `WM_QUERYENDSESSION`
+  answered 0 and left a zombie without tray or engine; now it answers 1 and the process ends, for logoff and shutdown.
+  Tray exit stops the engine and helper. A UI exception and a lifecycle fault reach the log, and the latter reconnects.
+  An exit during a 7 s device query ends without a timeout. Hook: 20 restarts and 200 cancelled starts, none leaked. The
+  AOT build drove the real keyboard (fw 01.00.13, about 32 FPS) and ended cleanly on the session-end message. 77 of 77 tests.
+- **Not verified:** a real Windows logoff or restart (the messages were sent to the process), and unplugging during exit.
+- **Left open:** X-03 (the keyboard keeps its last frame after exit) and X-04 (no App or Windows test project).
+
+-----
+
 ## 2026-11-29 (no source change) — Avalonia 12, xUnit 4, uv, comment gates, audit control table [ENV-REFRESH-2026-11-29]
 
 - **Why:** the environment is brought up to date before the fixes of the 2026-11-28 audit start. No `.cs` or `.axaml`

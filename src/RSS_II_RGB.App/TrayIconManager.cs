@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -22,7 +21,6 @@ internal sealed class TrayIconManager : IDisposable
     private EventWaitHandle? _showEvent;
     private Thread? _listener;
     private volatile bool _running;
-    private bool _exiting;
 
     public TrayIconManager(IClassicDesktopStyleApplicationLifetime desktop, Window window)
     {
@@ -73,10 +71,11 @@ internal sealed class TrayIconManager : IDisposable
         return new NativeMenu { Items = { show, new NativeMenuItemSeparator(), exit } };
     }
 
-    // X button hides to the tray instead of quitting (unless we're really exiting).
-    private void OnClosing(object? sender, CancelEventArgs e)
+    // The X button hides to the tray instead of quitting. Any other reason is an app or session shutdown,
+    // and cancelling that would block the user's logoff.
+    private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_exiting)
+        if (e.CloseReason != WindowCloseReason.WindowClosing)
         {
             return;
         }
@@ -103,7 +102,6 @@ internal sealed class TrayIconManager : IDisposable
 
     private void Exit()
     {
-        _exiting = true;
         if (_trayIcon is not null)
         {
             _trayIcon.IsVisible = false;

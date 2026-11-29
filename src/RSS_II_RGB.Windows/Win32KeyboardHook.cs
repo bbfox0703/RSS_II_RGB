@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using RSS_II_RGB.Core.Input;
 using RSS_II_RGB.Core.Layout;
@@ -15,12 +16,11 @@ public sealed class Win32KeyboardHook : IKeyboardHook
     // The unmanaged hook proc must be static; route to the single live instance.
     private static Win32KeyboardHook? _instance;
 
-    private readonly ManualResetEventSlim _installed = new(false);
     private readonly KeyboardProfile _profile;
     private readonly ScancodeResolver _resolver;
-    private nint _hook;
+    private volatile nint _hook;
     private Thread? _thread;
-    private uint _threadId;
+    private Task<uint>? _ready; // the hook thread's id once it can take WM_QUIT; 0 when it has no hook
 
     public Win32KeyboardHook(KeyboardProfile profile)
     {
@@ -33,51 +33,61 @@ public sealed class Win32KeyboardHook : IKeyboardHook
     /// <summary>True once the low-level hook is installed.</summary>
     public bool IsInstalled => _hook != 0;
 
-    public Task StartAsync(CancellationToken ct = default)
+    public async Task StartAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (_thread is not null)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        _instance = this;
-        _thread = new Thread(MessageLoop) { IsBackground = true, Name = "rss-kbd-hook" };
+        var ready = new TaskCompletionSource<uint>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ready = ready.Task;
+        Volatile.Write(ref _instance, this);
+        _thread = new Thread(() => MessageLoop(ready)) { IsBackground = true, Name = "rss-kbd-hook" };
         _thread.Start();
-        _installed.Wait(ct);
-        return Task.CompletedTask;
+        await _ready.WaitAsync(ct).ConfigureAwait(false);
     }
 
-    public Task StopAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Remove the hook and end its thread. Throws <see cref="TimeoutException"/> when the thread does not
+    /// end; the hook then stays routed to this instance and the call can be repeated.
+    /// </summary>
+    public async Task StopAsync(CancellationToken ct = default)
     {
-        if (_threadId != 0)
+        Thread? thread = _thread;
+        if (thread is null)
         {
-            NativeMethods.PostThreadMessageW(_threadId, NativeMethods.WM_QUIT, 0, 0);
-            _threadId = 0;
+            return;
         }
-        _thread?.Join(2000);
+
+        // A cancelled StartAsync leaves the thread starting: its id has to be known before WM_QUIT can reach it.
+        uint threadId = await _ready!.WaitAsync(ct).ConfigureAwait(false);
+        if (threadId != 0 && !NativeMethods.PostThreadMessageW(threadId, NativeMethods.WM_QUIT, 0, 0))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not ask the keyboard hook thread to quit.");
+        }
+        if (!await Task.Run(() => thread.Join(WindowsConstants.HookStopTimeout), ct).ConfigureAwait(false))
+        {
+            throw new TimeoutException("The keyboard hook thread did not end.");
+        }
+
         _thread = null;
-        if (_instance == this)
-        {
-            _instance = null;
-        }
-        return Task.CompletedTask;
+        Interlocked.CompareExchange(ref _instance, null, this);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await StopAsync().ConfigureAwait(false);
-        _installed.Dispose();
-    }
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
-    private unsafe void MessageLoop()
+    private unsafe void MessageLoop(TaskCompletionSource<uint> ready)
     {
-        _threadId = NativeMethods.GetCurrentThreadId();
+        // A thread has no message queue until it asks for one, and WM_QUIT posted before that is lost.
+        NativeMethods.PeekMessageW(out _, 0, 0, 0, NativeMethods.PM_NOREMOVE);
         nint hmod = NativeMethods.GetModuleHandleW(null);
         _hook = NativeMethods.SetWindowsHookExW(
             NativeMethods.WH_KEYBOARD_LL,
             (nint)(delegate* unmanaged<int, nint, nint, nint>)&HookProc,
             hmod, 0);
-        _installed.Set();
+        ready.SetResult(_hook == 0 ? 0 : NativeMethods.GetCurrentThreadId());
 
         if (_hook == 0)
         {
@@ -98,7 +108,7 @@ public sealed class Win32KeyboardHook : IKeyboardHook
     {
         if (nCode >= 0)
         {
-            _instance?.Dispatch((int)wParam, lParam);
+            Volatile.Read(ref _instance)?.Dispatch((int)wParam, lParam);
         }
         return NativeMethods.CallNextHookEx(0, nCode, wParam, lParam);
     }

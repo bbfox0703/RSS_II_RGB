@@ -28,8 +28,10 @@ internal sealed class KeyboardController : IAsyncDisposable
     private volatile RenderEngine? _engine;
     private CancellationTokenSource? _engineCts;
     private Task? _engineTask;
+    private int _disposed;
 
-    // The detect/reconnect lifecycle loop.
+    // The detect/reconnect lifecycle loop. Its task owns the device, hook and engine fields above:
+    // everything else asks it to stop through this token.
     private CancellationTokenSource? _lifecycleCts;
     private Task? _lifecycleTask;
     private volatile bool _connected;
@@ -95,13 +97,43 @@ internal sealed class KeyboardController : IAsyncDisposable
     /// </summary>
     public void Start()
     {
-        if (_lifecycleTask is not null)
+        if (_lifecycleTask is not null || Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
         IsRunning = true;
         _lifecycleCts = new CancellationTokenSource();
-        _lifecycleTask = Task.Run(() => RunLifecycleAsync(_lifecycleCts.Token));
+        CancellationToken ct = _lifecycleCts.Token;
+        _lifecycleTask = Task.Run(() => SuperviseLifecycleAsync(ct));
+    }
+
+    // Nobody awaits the lifecycle task while the app runs, so a fault has to be logged and retried here.
+    private async Task SuperviseLifecycleAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            Exception? failure = null;
+            try
+            {
+                await RunLifecycleAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+
+            await TeardownConnectionAsync().ConfigureAwait(false);
+            _connected = false;
+            if (failure is not null)
+            {
+                _log.Log(LogLevel.Error, "Keyboard lifecycle failed; restarting it.", failure);
+                StateChanged?.Invoke();
+                await DelaySafe(PollInterval, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     // Detect → drive → (on loss) tear down → wait → retry, until disposed.
@@ -140,13 +172,16 @@ internal sealed class KeyboardController : IAsyncDisposable
                 Firmware = info.FirmwareVersion;
                 LayoutId = info.LayoutId;
 
-                _engine = new RenderEngine(device, new Compositor(_profile.LedCount), _log, _profile);
+                // Linked, and made before the engine, so a stop at any point of the connect reaches the engine.
+                _engineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                CancellationToken engineCt = _engineCts.Token;
+                var engine = new RenderEngine(device, new Compositor(_profile.LedCount), _log, _profile);
+                _engine = engine;
                 _hook = new Win32KeyboardHook(_profile);
                 _hook.KeyChanged += OnKey;
                 await _hook.StartAsync(ct).ConfigureAwait(false);
 
-                _engineCts = new CancellationTokenSource();
-                _engineTask = Task.Run(() => _engine!.RunAsync(_engineCts.Token));
+                _engineTask = Task.Run(() => engine.RunAsync(engineCt));
 
                 _connected = true;
                 _log.Log(LogLevel.Info, $"Connected. Firmware {Firmware}, layout {LayoutId}.");
@@ -180,12 +215,9 @@ internal sealed class KeyboardController : IAsyncDisposable
 
             await DelaySafe(PollInterval, ct).ConfigureAwait(false);
         }
-
-        await TeardownConnectionAsync().ConfigureAwait(false);
-        _connected = false;
     }
 
-    // Stop and release the current engine/hook/device (safe to call repeatedly).
+    // Stop and release the current engine/hook/device (safe to call repeatedly; lifecycle task only).
     private async Task TeardownConnectionAsync()
     {
         _engineCts?.Cancel();
@@ -201,7 +233,8 @@ internal sealed class KeyboardController : IAsyncDisposable
         if (_hook is not null)
         {
             _hook.KeyChanged -= OnKey;
-            try { await _hook.StopAsync().ConfigureAwait(false); } catch { /* stopping */ }
+            try { await _hook.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception ex) { _log.Log(LogLevel.Warning, "Keyboard hook did not stop cleanly.", ex); }
             _hook = null;
         }
 
@@ -408,22 +441,19 @@ internal sealed class KeyboardController : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
         IsRunning = false;
 
-        // Stop the lifecycle loop and the current engine, then wait for it to unwind.
         _lifecycleCts?.Cancel();
-        _engineCts?.Cancel();
         if (_lifecycleTask is not null)
         {
-            try { await _lifecycleTask.ConfigureAwait(false); } catch { /* shutting down */ }
-            _lifecycleTask = null;
+            try { await _lifecycleTask.ConfigureAwait(false); }
+            catch (Exception ex) { _log.Log(LogLevel.Error, "Keyboard lifecycle ended with an error.", ex); }
         }
-
-        await TeardownConnectionAsync().ConfigureAwait(false);
-
         _lifecycleCts?.Dispose();
-        _lifecycleCts = null;
-        (_log as IDisposable)?.Dispose();
     }
 
     private void OnKey(KeyEvent keyEvent) => _engine?.EnqueueKeyEvent(keyEvent);

@@ -31,4 +31,7 @@ internal static class WindowsConstants
 
     // The vendor control collection appears as interface 1 in the device path.
     public const string ControlInterfaceToken = "mi_01";
+
+    // How long a stop waits for the keyboard hook thread to end.
+    public static readonly TimeSpan HookStopTimeout = TimeSpan.FromSeconds(2);
 }

@@ -28,24 +28,24 @@
 | G5 | SensorsHost pipe 與 helper 生命週期 | 15 | Medium | SensorService、NamedPipeSensorFeed、SensorState、SensorsHost/Program |
 | G6 | 音訊擷取 | 10 | Medium | AudioProvider |
 | G7 | 鍵盤 hook 與 scan code | 7 | Medium | Win32KeyboardHook、ScancodeResolver |
-| G8 | 裝置 HID I/O 與 profile | 10 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
+| G8 | 裝置 HID I/O 與 profile | 11 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
 | G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImportService、GifCropWindow、GifBakeHost、KbAnim |
 | G10 | 建置、發佈與 CI | 22 | Medium | release.yml、csproj、build.ps1 |
-| G11 | App UI 與平台服務其餘項 | 9 | Low | Program、TrayIconManager、L、Win32StartupManager |
+| G11 | App UI 與平台服務其餘項 | 10 | Low | Program、TrayIconManager、L、Win32StartupManager |
 
 ## G1 — 關機與生命週期
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| E-01 | High | OS 登出 / 關機被系統匣攔截擋下，且被取消後程序變成殭屍 | Code+HW | Open |  | OnClosing 除 `_exiting` 外一律 Cancel；Avalonia 12 的 lifetime 行為須重驗 |
-| E-02 | Medium | 關機清理不可靠 | Code+HW | Open |  | `async void` 未被等待；Avalonia 12 須重驗 |
-| E-07 | Medium | 沒有全域未處理例外的記錄 | Code | Open |  |  |
-| A-07 | Low | Hook 執行緒生命週期 | Code | Open |  |  |
-| B-07 | Low | `RenderEngine.DisposeAsync` 會 dispose 外部傳入的 device | Code | Open |  |  |
-| C-17 | Low | `SensorService.DisposeAsync` 不是冪等的 | Code | Open |  |  |
-| E-08 | Low | `DisposeAsync` 與 lifecycle 的競態 | Code | Open |  |  |
-| E-14 | Low | `KeyboardController` dispose 了不屬於它、與其他元件共用的 `ILogSink` | Code | Open |  |  |
-| E-27 | Nit | `Win32KeyboardHook.DisposeAsync` 從未被呼叫，`ManualResetEventSlim` 沒有被釋放 | Code | Open |  |  |
+| E-01 | High | OS 登出 / 關機被系統匣攔截擋下，且被取消後程序變成殭屍 | Code+HW | Fixed |  | [G1-SHUTDOWN-2026-11-29] Avalonia 12 重現後修正；`WM_QUERYENDSESSION` 0 → 1，尚未做真實登出 |
+| E-02 | Medium | 關機清理不可靠 | Code+HW | Fixed |  | [G1-SHUTDOWN-2026-11-29] `Shutdown()` 不觸發 `ShutdownRequested`，清理改在 `Exit`；真鍵盤 AOT 版驗證 |
+| E-07 | Medium | 沒有全域未處理例外的記錄 | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] `async void` 呼叫端本身的 try/catch 屬 D-01、E-10 |
+| A-07 | Low | Hook 執行緒生命週期 | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] 沒有採用「拒絕第二個實例」：在 A-05 讓 hook 失敗不致命之前，拒絕會讓鍵盤連不上 |
+| B-07 | Low | `RenderEngine.DisposeAsync` 會 dispose 外部傳入的 device | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] 採方案 (a) |
+| C-17 | Low | `SensorService.DisposeAsync` 不是冪等的 | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] |
+| E-08 | Low | `DisposeAsync` 與 lifecycle 的競態 | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] 連線途中結束已驗證；競態沒有自動化測試，見 X-04 |
+| E-14 | Low | `KeyboardController` dispose 了不屬於它、與其他元件共用的 `ILogSink` | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] sink 由 `Program` 擁有 |
+| E-27 | Nit | `Win32KeyboardHook.DisposeAsync` 從未被呼叫，`ManualResetEventSlim` 沒有被釋放 | Code | Fixed |  | [G1-SHUTDOWN-2026-11-29] hook 不再有需要釋放的 wait handle |
 
 ## G2 — 設定驗證與崩潰迴圈
 
@@ -152,6 +152,7 @@
 | A-15 | Nit | 沒有被使用的 API | Partial | Open |  |  |
 | A-16 | Nit | Scope II 專屬常數（`LedCount`、`PacketsPerFrame`）和 profile 推導值並存，兩個來源可能漂移 | Code | Open |  |  |
 | A-18 | Nit | 與 vendor 的時序不同 | Code+HW | Open |  |  |
+| X-03 | Low | 結束程式後鍵盤停在最後一幀：沒有送全黑或切回韌體效果 | Code+HW | Open |  | E-02 報告提到的設計缺口，未納入 G1 |
 
 ## G9 — GIF 匯入與 .kbanim
 
@@ -221,3 +222,4 @@
 | E-23 | Low | 規則 3 | Partial | Open |  |  |
 | E-24 | Nit | 在地化缺口 | Code | Open |  | 與 D-10 相關 |
 | E-25 | Nit | 以 `--minimized` 啟動時，視窗會先顯示再隱藏（閃一下） | Code | Open |  |  |
+| X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試（沒有 App / Windows 測試專案） | Code | Open |  | 需先做 E-13 的注入 |
