@@ -24,7 +24,7 @@
   <ItemGroup>
     <!-- The full NAudio meta-package drags in NAudio.WinForms, which would need the heavier .NET Desktop
          Runtime; this keeps it to the base runtime. -->
-    <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
   </ItemGroup>
 
 </Project>
