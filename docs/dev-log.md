@@ -12,6 +12,21 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — The main window shows what applies, and that there is more [UI-LENGTH-2026-11-29]
+
+- **Asked by the maintainer:** how to let users see that the window is long and scrolls. At its default size it showed 59%
+  of its content, with a scroll bar that shrank to a line and nothing cut off at the bottom edge.
+- **Settings follow their choice:** colour for Solid and Breathing, the import for GIF, layout, bars and sensitivity for
+  the audio overlay, each below what it belongs to. The sensitivity also shows for an audio zone, and the GIF part when
+  the stored animation cannot be read, whose message would be hidden otherwise.
+- **More below:** the scroll bar stays, and a fade with a button covers the bottom edge until the end is reached.
+- **Not taken:** a hint label per choice, since the settings now appear where the hint would have pointed.
+- **Verified:** 9 tests added. Driven on an isolated AOT copy: at the default size (height 680, 640 before) the default
+  content fits whole; Solid shows 86%, GIF 92%, audio 81%; the button goes to the end and disappears there.
+- **Not verified:** the light theme, and other display scalings.
+
+-----
+
 ## 2026-11-29 (unreleased) — GIF import, audit group G9 [G9-GIF-2026-11-29]
 
 - **Library (X-01, F-03):** Magick.NET-Q8-x64 15.1.1 for the 14.14.0 of eight platforms. The NuGet advisories are gone, and

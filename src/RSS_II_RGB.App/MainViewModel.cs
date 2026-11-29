@@ -86,7 +86,21 @@ internal sealed partial class MainViewModel : ObservableObject
     };
 
     /// <summary>True when the bars layout is selected (gates its multiplier sliders).</summary>
-    public bool IsAudioBarsLayout => AudioLayout == AudioLayoutChoice.Bars;
+    // Which settings the window shows: those that have an effect as things are chosen.
+    public bool ShowColour => SelectedEffect is EffectChoice.Solid or EffectChoice.Breathing;
+    public bool ShowGif => SelectedEffect == EffectChoice.Gif || IsImportingGif || _gifUnreadable || HasZone(EffectChoice.Gif);
+    public bool ShowAudioSensitivity => EnableAudio || HasZone(EffectChoice.Audio);
+    public bool ShowAudioBars => EnableAudio && AudioLayout == AudioLayoutChoice.Bars;
+
+    private bool HasZone(EffectChoice effect) => _controller.Zones.Any(z => z.Effect == effect);
+
+    private void RefreshShown()
+    {
+        OnPropertyChanged(nameof(ShowColour));
+        OnPropertyChanged(nameof(ShowGif));
+        OnPropertyChanged(nameof(ShowAudioSensitivity));
+        OnPropertyChanged(nameof(ShowAudioBars));
+    }
 
     public string AudioBarsBassText =>
         string.Format(CultureInfo.InvariantCulture, L.AudioBarsBassFormat, AudioBarsBassMultiplier);
@@ -139,11 +153,13 @@ internal sealed partial class MainViewModel : ObservableObject
     private bool _isImportingGif;
 
     private CancellationTokenSource? _gifImport;
+    private bool _gifUnreadable; // the message about it has to be seen
 
     public MainViewModel(KeyboardController controller, SettingsService settings, IStartupManager startup, GifImporter gifImporter, ILogSink log)
     {
         _log = log;
         _gifImporter = gifImporter;
+        controller.ZonesChanged += RefreshShown;
         _controller = controller;
         _settings = settings;
         _startup = startup;
@@ -261,6 +277,8 @@ internal sealed partial class MainViewModel : ObservableObject
         {
             _log.Log(LogLevel.Warning, "Could not load the imported animation.", ex);
             GifStatusText = L.GifUnreadable;
+            _gifUnreadable = true;
+            RefreshShown();
             if (SelectedEffect == EffectChoice.Gif)
             {
                 SelectedEffect = EffectChoice.Rainbow; // an animation that is not there would be a dark keyboard
@@ -351,16 +369,27 @@ internal sealed partial class MainViewModel : ObservableObject
         s.GifAnimPath = _gifImporter.AnimPath;
         s.GifSourcePath = gifPath;
         s.GifCrop = new[] { rect.X, rect.Y, rect.Width, rect.Height };
+        _gifUnreadable = false;
         SelectedEffect = EffectChoice.Gif;
         _settings.Save();
         return ImportedText(gifPath, anim) + L.GifReadyNote;
     }
 
-    partial void OnSelectedEffectChanged(EffectChoice value) => Apply();
+    partial void OnSelectedEffectChanged(EffectChoice value)
+    {
+        RefreshShown();
+        Apply();
+    }
+
+    partial void OnIsImportingGifChanged(bool value) => RefreshShown();
 
     partial void OnEnableReactiveChanged(bool value) => Apply();
 
-    partial void OnEnableAudioChanged(bool value) => Apply();
+    partial void OnEnableAudioChanged(bool value)
+    {
+        RefreshShown();
+        Apply();
+    }
 
     partial void OnEnableStarlightChanged(bool value) => Apply();
 
@@ -395,7 +424,7 @@ internal sealed partial class MainViewModel : ObservableObject
 
     partial void OnAudioLayoutChanged(AudioLayoutChoice value)
     {
-        OnPropertyChanged(nameof(IsAudioBarsLayout));
+        RefreshShown();
         Apply();
     }
 

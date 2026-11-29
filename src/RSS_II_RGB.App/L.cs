@@ -39,6 +39,7 @@ internal static class L
     public static string ColorCyan => S("Cyan", "青");
     public static string ColorMagenta => S("Magenta", "洋紅");
     public static string ColorWhite => S("White", "白");
+    public static string MoreBelow => S("▼  More settings", "▼  還有更多設定");
     public static string ZoneEditorButton => S("Zone editor…", "區域編輯器…");
 
     // ----- GIF animation -----

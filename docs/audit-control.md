@@ -31,7 +31,7 @@
 | G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
 | G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImporter、GifCropWindow、GifBakeHost、KbAnim |
 | G10 | 建置、發佈與 CI | 22 | Medium | release.yml、csproj、build.ps1 |
-| G11 | App UI 與平台服務其餘項 | 11 | High | Program、TrayIconManager、L、Win32StartupManager |
+| G11 | App UI 與平台服務其餘項 | 12 | High | Program、TrayIconManager、L、Win32StartupManager |
 
 ## G1 — 關機與生命週期
 
@@ -225,3 +225,4 @@
 | E-25 | Nit | 以 `--minimized` 啟動時，視窗會先顯示再隱藏（閃一下） | Code | Open |  |  |
 | X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試 | Code | Open |  | App 測試專案已建立（G2）；其餘需先做 E-13 的注入 |
 | X-06 | High | Avalonia 12.2 升級後沒有系統匣圖示：縮到系統匣後無法叫回或結束 | Code+HW | Fixed |  | [TRAY-ICON-2026-11-29] 由使用者回報；升級造成的迴歸 |
+| X-07 | Low | 主視窗內容很長但看不出可以捲動（預設只見約 59%） | Code+HW | Fixed |  | [UI-LENGTH-2026-11-29] 由使用者提出；設定跟著選項顯示、捲軸常駐、底部提示 |

@@ -76,6 +76,9 @@ internal sealed class KeyboardController : IAsyncDisposable
     /// <summary>Raised (on a background thread) whenever the connection state changes.</summary>
     public event Action? StateChanged;
 
+    /// <summary>Raised by <see cref="SetZones"/>, on its thread.</summary>
+    public event Action? ZonesChanged;
+
     /// <summary>The connected keyboard's layout profile (geometry + key map).</summary>
     public KeyboardProfile Profile => _profile;
 
@@ -336,6 +339,7 @@ internal sealed class KeyboardController : IAsyncDisposable
             _zones = zones;
             Rebuild();
         }
+        ZonesChanged?.Invoke();
     }
 
     /// <summary>Set (or clear) the baked GIF animation played by <see cref="EffectChoice.Gif"/>.</summary>
