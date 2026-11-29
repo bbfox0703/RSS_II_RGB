@@ -52,6 +52,11 @@ internal static class WindowsConstants
     public const long LogMaxBytes = 8 * 1024 * 1024;
     public const int LogRotateRetryFraction = 128; // a failed rotation is tried again after this part of the size
 
+    // How often the hook thread looks whether its hook still lives, and how much newer than the hook's last event the
+    // last input has to be for doubt.
+    public const uint HookCheckMs = 5000;
+    public const long HookDoubtMs = 500;
+
     // How long a stop waits for the keyboard hook thread to end.
     public static readonly TimeSpan HookStopTimeout = TimeSpan.FromSeconds(2);
 }

@@ -116,12 +116,12 @@
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
 | C-04 | Medium | 音訊 NaN/Inf 會永久汙染 `_peaks`/`_smoothed`，使 JSON 序列化拋例外，整條 pipe（含 CPU/GPU）每約 1.5 秒斷線重連 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] |
-| C-05 | Medium | 重建請求有 lost‑wakeup 競態 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] USB DAC 拔插待使用者實機確認 |
-| C-06 | Medium | 播放停止後 loopback 不再送資料，`_bands` 凍結在最後一幀而不是淡出 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 本機未重現凍結；已加防護 |
+| C-05 | Medium | 重建請求有 lost‑wakeup 競態 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 切換到其他輸出再切回：使用者實機確認（2026-11-29）；斷電再上電未測 |
+| C-06 | Medium | 播放停止後 loopback 不再送資料，`_bands` 凍結在最後一幀而不是淡出 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 本機未重現凍結；已加防護；停止後淡出使用者確認（2026-11-29） |
 | C-10 | Low | 音訊重建、COM 呼叫與 `captureThread.Join()` 同步跑在串流迴圈內，任一處卡住就會凍結整個 helper 串流 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] worker thread；卡住 20 秒即結束 helper 由 app 重啟，卡住情況未實測 |
 | C-11 | Low | 持續性故障下的重建風暴 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 未實測 |
 | C-12 | Low | `TryStartCapture` 失敗路徑沒有釋放已建立的 `MMDevice` / `WasapiLoopbackCapture` | Code | Fixed |  | [G6-AUDIO-2026-11-29] exclusive 佔用未實測 |
-| C-13 | Low | 分析參數綁定在「FFT 幀」而非時間 / 頻率 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 192 kHz 實機重現並驗證 |
+| C-13 | Low | 分析參數綁定在「FFT 幀」而非時間 / 頻率 | Code+HW | Fixed |  | [G6-AUDIO-2026-11-29] 192 kHz 實機重現並驗證；音樂下的頻譜使用者確認（2026-11-29） |
 | C-20 | Nit | `OnDefaultDeviceChanged` 不分 role，Communications 預設裝置變更也會重建 capture | Code | Fixed |  | [G6-AUDIO-2026-11-29] |
 | C-23 | Nit | 良性資料競爭 | Code | Fixed |  | [G6-AUDIO-2026-11-29] |
 | C-24 | Nit | 文件 / 註解漂移（csproj、SensorContracts、ARCHITECTURE、AudioProvider 摘要） | Code | Fixed |  | [G6-AUDIO-2026-11-29] |
@@ -130,13 +130,13 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| A-02 | Medium | NumLock / Pause 的 scan code 對應錯誤 | Code+HW | Open |  |  |
-| A-03 | Medium | `WH_KEYBOARD_LL` hook 逾時後會被 Windows 靜默移除，程式無法偵測也不會重裝 | Code+HW | Open |  |  |
-| A-05 | Low | `SetWindowsHookExW` 失敗時 `StartAsync` 仍然成功返回，也沒有保留錯誤碼 | Code | Open |  | 與 E-18 重複 |
-| A-06 | Low | `[UnmanagedCallersOnly] HookProc` 完全沒有例外防護，任何 subscriber 拋例外都會讓程序直接 FailFast（潛在問題） | Code | Open |  |  |
-| A-11 | Low | Hook 不過濾 injected 事件，而且即使 Reactive 關閉也常駐一個全域 hook | Code | Open |  |  |
-| E-18 | Low | Hook 安裝失敗（`IsInstalled == false`）沒有被檢查，Reactive 靜默失效 | Code | Open |  | 與 A-05 重複 |
-| A-17 | Nit | `KeyEvent.KeyId` 對沒有 LED 的鍵填 0，和 ESCAPE 的 key id 相同 | Code | Open |  | `TimestampMs` 已由 B-06 使用；剩 `KeyId` 哨兵值 |
+| A-02 | Medium | NumLock / Pause 的 scan code 對應錯誤 | Code+HW | Fixed |  | [G7-HOOK-2026-11-29] 使用者實機確認（2026-11-29） |
+| A-03 | Medium | `WH_KEYBOARD_LL` hook 逾時後會被 Windows 靜默移除，程式無法偵測也不會重裝 | Code+HW | Fixed |  | [G7-HOOK-2026-11-29] 本機未重現（12 次逾時後仍在）；看門狗以人為移除驗證；Raw Input 未採用 |
+| A-05 | Low | `SetWindowsHookExW` 失敗時 `StartAsync` 仍然成功返回，也沒有保留錯誤碼 | Code | Fixed |  | [G7-HOOK-2026-11-29] 與 E-18 一起修 |
+| A-06 | Low | `[UnmanagedCallersOnly] HookProc` 完全沒有例外防護，任何 subscriber 拋例外都會讓程序直接 FailFast（潛在問題） | Code | Fixed |  | [G7-HOOK-2026-11-29] |
+| A-11 | Low | Hook 不過濾 injected 事件，而且即使 Reactive 關閉也常駐一個全域 hook | Code | Fixed |  | [G7-HOOK-2026-11-29] Reactive 關閉時不裝 hook；忽略程式產生的按鍵 |
+| E-18 | Low | Hook 安裝失敗（`IsInstalled == false`）沒有被檢查，Reactive 靜默失效 | Code | Fixed |  | [G7-HOOK-2026-11-29] 與 A-05 一起修；安裝失敗的情況未實測 |
+| A-17 | Nit | `KeyEvent.KeyId` 對沒有 LED 的鍵填 0，和 ESCAPE 的 key id 相同 | Code | Fixed |  | [G7-HOOK-2026-11-29] 移除 `KeyId` |
 
 ## G8 — 裝置 HID I/O 與 profile
 

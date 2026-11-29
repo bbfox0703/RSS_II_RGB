@@ -11,7 +11,9 @@ namespace RSS_II_RGB.Core.Input;
 /// The extended flag disambiguates keys that share a base scan code — e.g.
 /// 0x52 is Insert when extended, Numpad-0 when not; 0x48 is Up vs Numpad-8.
 ///
-/// Keys with no scan code (Fn, the ROG logo, Pause) resolve to -1: they are still
+/// 0x45 is the odd one out: Windows reports Num Lock as extended and Pause as not.
+///
+/// Keys with no scan code (Fn, the ROG logo) resolve to -1: they are still
 /// lit by base effects, just never react. The scan→keyId table below uses the
 /// Scope II key-id scheme; a keyboard with a different scheme would supply its own.
 /// </summary>
@@ -110,6 +112,7 @@ public sealed class ScancodeResolver
         // Navigation cluster
         new(0x37, true,  0x80), // Print Screen
         new(0x46, false, 0x88), // Scroll Lock
+        new(0x45, false, 0x90), // Pause
         new(0x52, true,  0x81), // Insert
         new(0x47, true,  0x89), // Home
         new(0x49, true,  0x91), // Page Up
@@ -124,7 +127,7 @@ public sealed class ScancodeResolver
         new(0x4D, true,  0x95), // Right
 
         // Numpad
-        new(0x45, false, 0x99), // Num Lock
+        new(0x45, true,  0x99), // Num Lock
         new(0x35, true,  0xA1), // Numpad /
         new(0x37, false, 0xA9), // Numpad *
         new(0x4A, false, 0xB1), // Numpad -

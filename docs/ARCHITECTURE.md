@@ -76,7 +76,8 @@ Three threads:
   the natural throttle; a `Task.Delay` tops up to the target period.
 - **Hook** (`Win32KeyboardHook`) — a dedicated thread with a `GetMessage` pump
   (required for `WH_KEYBOARD_LL`). Key events are handed to the engine through a
-  lock‑free `ConcurrentQueue`.
+  lock‑free `ConcurrentQueue`. It runs while the Reactive overlay is on, renews a hook
+  that Windows may have dropped, and leaves out input a program synthesised.
 
 Effect changes are applied by swapping the compositor's layer set on the engine
 thread (an exchanged "pending layers" reference), so the compositor is only ever

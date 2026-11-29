@@ -31,13 +31,14 @@ internal sealed class KeyboardController : IAsyncDisposable
     private readonly RetryBackoff _retry = new(PollInterval, MaxRetryInterval);
     private readonly SensorState _sensors;
     private IKeyboardDevice? _device;
-    private Win32KeyboardHook? _hook;
+    private Win32KeyboardHook? _hook; // under _hookGate
+    private readonly SemaphoreSlim _hookGate = new(1, 1);
     private volatile RenderEngine? _engine;
     private CancellationTokenSource? _engineCts;
     private Task? _engineTask;
     private int _disposed;
 
-    // The detect/reconnect lifecycle loop. Its task owns the device, hook and engine fields above:
+    // The detect/reconnect lifecycle loop. Its task owns the device and engine fields above:
     // everything else asks it to stop through this token.
     private CancellationTokenSource? _lifecycleCts;
     private Task? _lifecycleTask;
@@ -177,16 +178,13 @@ internal sealed class KeyboardController : IAsyncDisposable
                 CancellationToken engineCt = _engineCts.Token;
                 var engine = new RenderEngine(device, new Compositor(_profile.LedCount), _log, _profile);
                 _engine = engine;
-                _hook = new Win32KeyboardHook(_profile);
-                _hook.KeyChanged += OnKey;
-                await _hook.StartAsync(ct).ConfigureAwait(false);
-
                 // Before the run, so that its first frame is not the empty stack.
                 lock (_configGate)
                 {
                     Rebuild();
                 }
                 _engineTask = Task.Run(() => engine.RunAsync(engineCt));
+                await UpdateHookAsync().ConfigureAwait(false);
 
                 _connected = true;
                 connectedAt = Environment.TickCount64;
@@ -244,18 +242,62 @@ internal sealed class KeyboardController : IAsyncDisposable
         _engineCts = null;
         _engine = null;
 
-        if (_hook is not null)
-        {
-            _hook.KeyChanged -= OnKey;
-            try { await _hook.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception ex) { _log.Log(LogLevel.Warning, "Keyboard hook did not stop cleanly.", ex); }
-            _hook = null;
-        }
+        await UpdateHookAsync().ConfigureAwait(false);
 
         if (_device is not null)
         {
             try { await _device.DisposeAsync().ConfigureAwait(false); } catch { /* stopping */ }
             _device = null;
+        }
+    }
+
+    // Brings the hook in line with what is wanted: it listens while a keyboard is driven and something reacts to keys,
+    // and at no other time. Call after any change of that; never throws.
+    private async Task UpdateHookAsync()
+    {
+        await _hookGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            bool wanted;
+            lock (_configGate)
+            {
+                wanted = _engine is not null && _config.EnableReactive;
+            }
+
+            if (wanted && _hook is null)
+            {
+                var hook = new Win32KeyboardHook(_profile, _log);
+                hook.KeyChanged += OnKey;
+                try
+                {
+                    await hook.StartAsync().ConfigureAwait(false);
+                    _hook = hook;
+                    _log.Log(LogLevel.Info, "Keyboard hook installed.");
+                }
+                catch (Exception ex)
+                {
+                    // The keyboard stays lit; keys do not react.
+                    hook.KeyChanged -= OnKey;
+                    _failures.Report(LogLevel.Warning, "The keyboard hook could not be installed; key effects do not react.", ex);
+                    await hook.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            else if (!wanted && _hook is not null)
+            {
+                Win32KeyboardHook hook = _hook;
+                _hook = null;
+                hook.KeyChanged -= OnKey;
+                await hook.DisposeAsync().ConfigureAwait(false);
+                _log.Log(LogLevel.Info, "Keyboard hook removed.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Log(LogLevel.Warning, "Keyboard hook did not stop cleanly.", ex);
+        }
+        finally
+        {
+            _hookGate.Release();
         }
     }
 
@@ -270,12 +312,14 @@ internal sealed class KeyboardController : IAsyncDisposable
     {
         lock (_configGate)
         {
-            if (config != _config)
+            if (config == _config)
             {
-                _config = config;
-                Rebuild();
+                return;
             }
+            _config = config;
+            Rebuild();
         }
+        _ = UpdateHookAsync();
     }
 
     /// <summary>Replace the per-zone overrides layered on top of the global effect.</summary>

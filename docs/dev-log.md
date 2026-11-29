@@ -12,6 +12,26 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Keyboard hook and scan codes, audit group G7 [G7-HOOK-2026-11-29]
+
+- **Scan codes (A-02):** Num Lock is the extended 0x45 and Pause the other one. Pause lit Num Lock, and Num Lock nothing.
+- **Hook (A-03, A-05, E-18, A-06):** every 5 s the hook thread compares the system's last input with the hook's last call
+  and puts in a new hook when in doubt. A refused hook fails `StartAsync`; the controller logs it and the keyboard stays
+  lit. An exception of a subscriber no longer leaves the unmanaged callback.
+- **Less of it (A-11, A-17):** the hook is installed while the Reactive overlay is on and a keyboard is driven, not
+  always. Injected input is ignored, so a password manager that types does not show its keys. `KeyEvent.KeyId`, which
+  nothing read and which read as Esc for a key without an LED, is gone.
+- **Verified:** 4 tests added, 233 of 233 pass. Against the real system hook: removed behind its back it is renewed after
+  5.3 s; injected keys raise no event; 20 restarts. Isolated AOT copy: 11 quick toggles of Reactive end with one hook, and
+  the exit removes it. On the real keyboard, with Reactive off, no hook is installed. Settings byte-identical.
+- **Not reproduced:** A-03. The hook thread was held beyond the timeout 12 times, and Windows 11 kept the hook; presses in
+  that time were lost. The watchdog stays for the documented case. Raw Input, the audit's other proposal, was not taken.
+- **Not verified:** a hook that Windows refuses.
+- **Confirmed by the maintainer:** Num Lock, Pause and Scroll Lock by hand; the spectrum with music, the fade after it stops, and switching the output device away
+  from the USB DAC and back (G6); the star fade and the first frame (G4).
+
+-----
+
 ## 2026-11-29 (unreleased) — Audio capture, audit group G6 [G6-AUDIO-2026-11-29]
 
 - **Analysis (C-13, C-04):** `Core/Audio/AudioAnalyzer`, with its own FFT. Two windows: 4 times the length for bands too

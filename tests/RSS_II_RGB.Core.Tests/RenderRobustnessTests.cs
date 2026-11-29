@@ -116,7 +116,7 @@ public class RenderRobustnessTests
             {
                 case 0:
                     engine.SetEffectLayers(new[] { new KeypressFadeLayer("f", Rgb.White) });
-                    engine.EnqueueKeyEvent(new KeyEvent(5, 0, true, 0));
+                    engine.EnqueueKeyEvent(new KeyEvent(5, true, 0));
                     break;
                 case 1:
                     Assert.NotEqual(Rgb.Black, frame[5]);
@@ -144,8 +144,8 @@ public class RenderRobustnessTests
             if (n == 0)
             {
                 engine.SetEffectLayers(new[] { probe });
-                engine.EnqueueKeyEvent(new KeyEvent(5, 0, true, 100_000));
-                engine.EnqueueKeyEvent(new KeyEvent(5, 0, true, 100_000 + gapMs));
+                engine.EnqueueKeyEvent(new KeyEvent(5, true, 100_000));
+                engine.EnqueueKeyEvent(new KeyEvent(5, true, 100_000 + gapMs));
             }
             return n < 3;
         });
@@ -164,7 +164,7 @@ public class RenderRobustnessTests
                 engine.SetEffectLayers(new[] { probe });
                 for (int i = 0; i < 300; i++)
                 {
-                    engine.EnqueueKeyEvent(new KeyEvent(5, 0, true, 100_000 + i * 30));
+                    engine.EnqueueKeyEvent(new KeyEvent(5, true, 100_000 + i * 30));
                 }
             }
             return n < 3;

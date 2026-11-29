@@ -7,6 +7,9 @@ public class ScancodeMapTests
 {
     [Theory]
     [InlineData(0x01, false, 0x00)] // Escape
+    [InlineData(0x45, true, 0x99)]  // Num Lock
+    [InlineData(0x45, false, 0x90)] // Pause
+    [InlineData(0x46, false, 0x88)] // Scroll Lock
     [InlineData(0x11, false, 0x1A)] // W
     [InlineData(0x1E, false, 0x13)] // A
     [InlineData(0x1F, false, 0x1B)] // S
@@ -60,7 +63,7 @@ public class ScancodeMapTests
     public void MapsAtLeastTheFullAlphaNumericAndNavSet()
     {
         // We expect well over 100 physical keys to be reactive (a few — Fn, the
-        // logo, Pause — legitimately have no scan code).
+        // logo — legitimately have no scan code).
         int mapped = 0;
         for (uint s = 0; s <= 0xFF; s++)
         {
@@ -68,6 +71,20 @@ public class ScancodeMapTests
             if (ScancodeMap.ToKeyIndex(s, true) >= 0) mapped++;
         }
         Assert.True(mapped >= 100, $"expected >= 100 mapped keys, got {mapped}");
+    }
+
+    [Fact]
+    public void OnlyTheKeysWithoutAScanCode_CannotReact()
+    {
+        var reached = new HashSet<int>();
+        for (uint scan = 0; scan <= 0xFF; scan++)
+        {
+            reached.Add(ScancodeMap.ToKeyIndex(scan, false));
+            reached.Add(ScancodeMap.ToKeyIndex(scan, true));
+        }
+        IEnumerable<string> silent = ScopeIILayout.Profile.Keys.ToArray().Where(k => !reached.Contains(k.Index)).Select(k => $"{k.Name} {k.KeyId:X2}");
+
+        Assert.Equal(new[] { "Logo A0", "RIGHT_FUNCTION 5D", "SPACE 2D", "SPACE 3D" }, silent.Order(StringComparer.Ordinal));
     }
 
     [Fact]

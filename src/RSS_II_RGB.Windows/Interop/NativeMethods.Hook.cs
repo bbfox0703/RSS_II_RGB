@@ -13,6 +13,8 @@ internal static partial class NativeMethods
     public const uint WM_QUIT = 0x0012;
     public const uint PM_NOREMOVE = 0x0000;
     public const uint LLKHF_EXTENDED = 0x01;
+    public const uint LLKHF_INJECTED = 0x10;
+    public const uint WM_TIMER = 0x0113;
 
     // KBDLLHOOKSTRUCT field offsets: vkCode@0, scanCode@4, flags@8, time@12, dwExtraInfo@16.
 
@@ -27,6 +29,20 @@ internal static partial class NativeMethods
         public int ptX;
         public int ptY;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime; // the low half of the tick count
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nuint SetTimer(nint hWnd, nuint id, uint elapseMs, nint timerProc);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial nint SetWindowsHookExW(int idHook, nint lpfn, nint hmod, uint dwThreadId);
