@@ -12,6 +12,43 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — The tray icon was gone on Avalonia 12 [TRAY-ICON-2026-11-29]
+
+- **Reported by the maintainer:** after closing or minimising the window there was no tray icon, so no way to bring the
+  window back by the tray or to exit.
+- **Cause:** the upgrade to Avalonia 12.2 [ENV-REFRESH-2026-11-29]. On 11 a `TrayIcon` made its native icon when it was
+  constructed; on 12.2 it does when the application lists it (`TrayIcon.SetIcons`). It compiles without it, and the
+  published list of breaking changes does not name it.
+- **Why it passed:** the checks of the upgrade and of G1 never looked at the icon. "Tray exit" in the G1 entry was the
+  exit handler called by a timer, not the menu.
+- **Verified:** on an isolated AOT copy, before: the shell knows no icon. After: an icon after X and after minimise, a
+  click shows the window, and the menu's Exit ends the process and its helper. Also driven there on Avalonia 12: the
+  effect list, the brightness slider (41 steps, the last one saved), the zone editor, and a session end with it open.
+- **Not verified:** the GIF crop window and the colour picker.
+
+-----
+
+## 2026-11-29 (unreleased) — Render engine and compositor, audit group G4 [G4-RENDER-2026-11-29]
+
+- **Engine (B-01, B-02, B-06, B-11):** the pending stack is taken with one exchange. A layer that throws is left out of
+  the frame and logged (throttled), and the loop goes on; the audit proposed removing it until the next rebuild, but a
+  skipped layer comes back by itself. A key-down more than 1.1 s after the last one is a new press, so a lost key-up
+  costs nothing. The first frame is the real stack and not a black one.
+- **State (B-04, E-22, E-09):** stars, key fades and ripples carry over when the stack is rebuilt. The window's settings
+  reach the controller as one immutable `ControllerConfig`, under one lock; an equal one rebuilds nothing. The audit's
+  remark that a GIF restarts is wrong: it reads the engine's clock.
+- **Starlight overlay (B-05):** a new `Alpha` blend mixes each star with the base by its intensity. Under `Over` a star
+  appeared and died through near-black.
+- **Audio bands (B-10):** a source with more bands than the layers use is averaged, not cut off.
+- **Small (B-12 to B-17):** stable z-order; `FrameAt` by binary search over a long total; the star draw never falls back
+  to an illegal key; `Rgb` is defined outside its ranges; comments and ARCHITECTURE follow the code.
+- **Verified:** 24 tests added, 149 of 149 pass; 12 of them failed on the code before. A star over a bright base: darkest
+  key at least 100 of 255 (near 0 before), no jump over 60 per 10 ms (150 before). AOT build on the real keyboard with
+  every overlay on: no error, about 32 FPS. The real settings are byte-identical.
+- **Not verified:** how the star fade and the first frame look on the keyboard, and the B-01 race, which has no test.
+
+-----
+
 ## 2026-11-29 (unreleased) — Logging, audit group G3 [G3-LOGGING-2026-11-29]
 
 - **Sink (E-06, E-11):** each process logs to its own folder (`Logs\App`, `Logs\SensorsHost`). `Log` never throws, reopens

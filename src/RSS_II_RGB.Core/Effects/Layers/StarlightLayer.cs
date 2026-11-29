@@ -16,11 +16,10 @@ namespace RSS_II_RGB.Core.Effects.Layers;
 ///
 /// As a base layer it is opaque (unlit keys stay black — the night sky), so it
 /// composes like any other base effect, both globally and per zone. Given an
-/// <see cref="BlendMode.Over"/> blend it instead acts as a transparent overlay
-/// (black keys let a base effect show through, lit stars sit on top), which is how
-/// the main-UI Starlight overlay twinkles above a dimmed base effect.
+/// <see cref="BlendMode.Alpha"/> blend it instead acts as a transparent overlay whose
+/// stars fade in from the base effect and back into it.
 /// </summary>
-public sealed class StarlightLayer : IEffectLayer
+public sealed class StarlightLayer : ICoverageLayer, IStatefulLayer
 {
     /// <summary>The flicker styles a star can be born with (its "scintillation").</summary>
     private enum Twinkle
@@ -44,6 +43,7 @@ public sealed class StarlightLayer : IEffectLayer
         public double F1, F2, F3; // flicker frequencies (Hz)
         public double P1, P2, P3; // flicker phases (rad)
         public int Pulses;        // discrete blinks for the Pulse pattern
+        public float Intensity;   // at the last render, 0..1
     }
 
     // ----- Tuning -----
@@ -110,12 +110,27 @@ public sealed class StarlightLayer : IEffectLayer
         // already the night sky — we only light the live stars.
         foreach (Star s in _stars)
         {
-            float intensity = Intensity(s, now);
-            if (intensity > 0f)
+            s.Intensity = Intensity(s, now);
+            if (s.Intensity > 0f)
             {
-                target[s.KeyIndex] = s.Color.Scale(intensity);
+                target[s.KeyIndex] = _blend == BlendMode.Alpha ? s.Color : s.Color.Scale(s.Intensity);
             }
         }
+    }
+
+    public void RenderCoverage(Span<byte> coverage)
+    {
+        foreach (Star s in _stars)
+        {
+            coverage[s.KeyIndex] = (byte)(s.Intensity * 255f + 0.5f);
+        }
+    }
+
+    public void AdoptState(IEffectLayer previous)
+    {
+        var other = (StarlightLayer)previous;
+        _stars.AddRange(other._stars.Where(s => Mask.Contains(s.KeyIndex)));
+        _spawnCooldown = other._spawnCooldown;
     }
 
     private int TargetCount
@@ -188,13 +203,17 @@ public sealed class StarlightLayer : IEffectLayer
         }
 
         double pick = _rng.NextDouble() * total;
-        int chosen = keys[^1];
+        int chosen = -1; // rounding can leave a rest after the last weight, so the last legal key stays chosen
         for (int k = 0; k < keys.Length; k++)
         {
+            if (weights[k] <= 0)
+            {
+                continue;
+            }
+            chosen = keys[k];
             pick -= weights[k];
             if (pick <= 0)
             {
-                chosen = keys[k];
                 break;
             }
         }

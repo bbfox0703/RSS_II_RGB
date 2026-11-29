@@ -44,10 +44,10 @@ internal sealed class KeyboardController : IAsyncDisposable
     private volatile bool _connected;
     private volatile bool _inUse;
 
-    // Composed state.
-    private EffectChoice _globalEffect = EffectChoice.Rainbow;
-    private Rgb _globalColor = new(0x00, 0xFF, 0x66);
-    private double _brightness = 1.0;
+    // What the layers are built from. Changed and turned into layers under one lock, so a rebuild never sees half
+    // of a change and never replaces the layers of a newer one.
+    private readonly object _configGate = new();
+    private ControllerConfig _config = new();
     private IReadOnlyList<Zone> _zones = Array.Empty<Zone>();
     private KeyboardProfile _profile = ScopeIILayout.Profile;
     private KbAnim? _gifAnim; // the imported GIF animation played by EffectChoice.Gif
@@ -75,32 +75,6 @@ internal sealed class KeyboardController : IAsyncDisposable
 
     /// <summary>The connected keyboard's layout profile (geometry + key map).</summary>
     public KeyboardProfile Profile => _profile;
-
-    /// <summary>Brightness multiplier for the audio visualiser (set before SetGlobalEffect).</summary>
-    public double AudioSensitivity { get; set; } = 0.9;
-
-    // Global Audio overlay layout (spectrum vs three-region bars) and the per-region
-    // bars multipliers (treble needs the most boost, bass the least).
-    public AudioLayoutChoice AudioLayout { get; set; } = AudioLayoutChoice.Spectrum;
-    public double AudioBarsBassMultiplier { get; set; } = 0.9;
-    public double AudioBarsMidMultiplier { get; set; } = 1.0;
-    public double AudioBarsTrebleMultiplier { get; set; } = 2.0;
-
-    // Independent global overlays, toggled from the main UI (set before SetGlobalEffect/SetZones).
-    // Reactive is the higher-priority of the two: it sits above the zones, audio below them.
-    public bool EnableReactive { get; set; }
-    public bool EnableAudio { get; set; }
-
-    // Starlight overlay: twinkling stars composited just above the base effect (and the
-    // base brightness), but below every other overlay — so a dimmed base stays visible
-    // through the gaps between stars.
-    public bool EnableStarlight { get; set; }
-
-    // System-metric overlay configuration (set before SetGlobalEffect/SetZones).
-    public bool ShowMetrics { get; set; }
-    public MetricLayoutChoice MetricLayout { get; set; } = MetricLayoutChoice.FunctionRow;
-    public double[] PercentThresholds { get; set; } = { 30, 60, 90 };
-    public double[] TempThresholds { get; set; } = { 55, 65, 75 };
 
     /// <summary>
     /// Begin the connection lifecycle: poll for the keyboard, drive it while present,
@@ -207,12 +181,16 @@ internal sealed class KeyboardController : IAsyncDisposable
                 _hook.KeyChanged += OnKey;
                 await _hook.StartAsync(ct).ConfigureAwait(false);
 
+                // Before the run, so that its first frame is not the empty stack.
+                lock (_configGate)
+                {
+                    Rebuild();
+                }
                 _engineTask = Task.Run(() => engine.RunAsync(engineCt));
 
                 _connected = true;
                 connectedAt = Environment.TickCount64;
                 _log.Log(LogLevel.Info, $"Connected. Firmware {Firmware}, layout {LayoutId}.");
-                Rebuild();
                 StateChanged?.Invoke();
 
                 // The engine task completes when the device is lost (write failed) or
@@ -287,27 +265,37 @@ internal sealed class KeyboardController : IAsyncDisposable
         catch (OperationCanceledException) { /* shutting down */ }
     }
 
-    /// <summary>Set the base effect that covers every key.</summary>
-    public void SetGlobalEffect(EffectChoice effect, Rgb color, double brightness)
+    /// <summary>Set the base effect and the overlays.</summary>
+    public void Apply(ControllerConfig config)
     {
-        _globalEffect = effect;
-        _globalColor = color;
-        _brightness = brightness;
-        Rebuild();
+        lock (_configGate)
+        {
+            if (config != _config)
+            {
+                _config = config;
+                Rebuild();
+            }
+        }
     }
 
     /// <summary>Replace the per-zone overrides layered on top of the global effect.</summary>
     public void SetZones(IReadOnlyList<Zone> zones)
     {
-        _zones = zones;
-        Rebuild();
+        lock (_configGate)
+        {
+            _zones = zones;
+            Rebuild();
+        }
     }
 
     /// <summary>Set (or clear) the baked GIF animation played by <see cref="EffectChoice.Gif"/>.</summary>
     public void SetGifAnimation(KbAnim? anim)
     {
-        _gifAnim = anim;
-        Rebuild();
+        lock (_configGate)
+        {
+            _gifAnim = anim;
+            Rebuild();
+        }
     }
 
     // Fixed z-order bands for the display priority stack (higher = more on top).
@@ -321,6 +309,7 @@ internal sealed class KeyboardController : IAsyncDisposable
     private const int ZReactive = 30_000;  // Layer 4: global Reactive overlay
     private const int ZMetrics = 500_000;  // Layer 5: system-metric bars (top)
 
+    // Call under _configGate.
     private void Rebuild()
     {
         // Snapshot the engine: the lifecycle thread may swap or clear it on reconnect.
@@ -343,49 +332,50 @@ internal sealed class KeyboardController : IAsyncDisposable
 
     private List<IEffectLayer> BuildLayers()
     {
+        ControllerConfig config = _config;
         var layers = new List<IEffectLayer>();
 
         // Layer 0 — base effect from the main UI, covering every key.
-        AddEffectLayers(layers, "global", _globalEffect, _globalColor, KeyMask.All, baseZ: ZBase);
+        AddEffectLayers(layers, "global", config.GlobalEffect, config.GlobalColor, KeyMask.All, baseZ: ZBase);
 
         // Layer 0.5 — base brightness: a Multiply layer that dims the base effect only.
         // It sits below the Starlight overlay and every other overlay, so dimming the
         // base never dims the stars/audio/metrics layered on top.
-        if (_brightness < 0.999)
+        if (config.Brightness < 0.999)
         {
-            byte b = (byte)Math.Clamp(_brightness * 255.0, 0, 255);
+            byte b = (byte)Math.Clamp(config.Brightness * 255.0, 0, 255);
             layers.Add(new SolidLayer("base-brightness", new Rgb(b, b, b), KeyMask.All,
                                       zOrder: ZBrightness, blend: BlendMode.Multiply));
         }
 
-        // Layer 0.7 — Starlight overlay. Over-blended so the (possibly dimmed) base
-        // shows through the dark gaps between stars while lit stars sit on top — the
-        // "dim base + twinkling stars" look for a dark room.
-        if (EnableStarlight)
+        // Layer 0.7 — Starlight overlay. Alpha-blended, so each star fades in from the
+        // (possibly dimmed) base and back into it — the "dim base + twinkling stars"
+        // look for a dark room.
+        if (config.EnableStarlight)
         {
             layers.Add(new StarlightLayer("starlight-overlay", KeyMask.All,
-                                          zOrder: ZStarlight, blend: BlendMode.Over));
+                                          zOrder: ZStarlight, blend: BlendMode.Alpha));
         }
 
-        // Layer 1 — global Audio overlay. Additive so silent frames are transparent
+        // Layer 1 — global Audio overlay. Over-blended, so silent frames are transparent
         // and the base effect shows through. Spectrum and bars are mutually exclusive.
-        if (EnableAudio)
+        if (config.EnableAudio)
         {
-            if (AudioLayout == AudioLayoutChoice.Bars)
+            if (config.AudioLayout == AudioLayoutChoice.Bars)
             {
                 layers.Add(new AudioBarsLayer("audio", _sensors,
                                               AudioBarRows.BassRow(_profile),
                                               AudioBarRows.MidRow(_profile),
                                               AudioBarRows.TrebleRow(_profile),
-                                              bassMultiplier: AudioBarsBassMultiplier,
-                                              midMultiplier: AudioBarsMidMultiplier,
-                                              trebleMultiplier: AudioBarsTrebleMultiplier,
+                                              bassMultiplier: config.AudioBarsBassMultiplier,
+                                              midMultiplier: config.AudioBarsMidMultiplier,
+                                              trebleMultiplier: config.AudioBarsTrebleMultiplier,
                                               zOrder: ZAudio, blend: BlendMode.Over));
             }
             else
             {
                 layers.Add(new AudioReactiveLayer("audio", _sensors, KeyMask.All,
-                                                  sensitivity: AudioSensitivity, zOrder: ZAudio,
+                                                  sensitivity: _config.AudioSensitivity, zOrder: ZAudio,
                                                   blend: BlendMode.Over));
             }
         }
@@ -409,7 +399,7 @@ internal sealed class KeyboardController : IAsyncDisposable
 
         // Layer 4 — global Reactive overlay (keypress flare + ripple). Additive
         // overlays only touch pressed keys, so everything below shows through when idle.
-        if (EnableReactive)
+        if (config.EnableReactive)
         {
             layers.Add(new KeypressFadeLayer("reactive-fade", Rgb.White, fadeSeconds: 0.6, zOrder: ZReactive));
             layers.Add(new RippleLayer("reactive-ripple", new Rgb(0, 180, 255), speedGridPerSec: 14,
@@ -417,10 +407,10 @@ internal sealed class KeyboardController : IAsyncDisposable
         }
 
         // Layer 5 — system-metric bars on top of every effect and zone.
-        if (ShowMetrics)
+        if (config.ShowMetrics)
         {
-            layers.Add(new MetricOverlayLayer("metrics", _sensors, MetricLayouts.Build(MetricLayout, _profile),
-                                              PercentThresholds, TempThresholds, zOrder: ZMetrics));
+            layers.Add(new MetricOverlayLayer("metrics", _sensors, MetricLayouts.Build(config.MetricLayout, _profile),
+                                              config.PercentThresholds.ToArray(), config.TempThresholds.ToArray(), zOrder: ZMetrics));
         }
 
         return layers;
@@ -474,14 +464,14 @@ internal sealed class KeyboardController : IAsyncDisposable
                 {
                     case AudioZoneMode.SolidColor:
                         layers.Add(new AudioVolumeLayer(id, _sensors, mask, color, rainbow: false,
-                                                        sensitivity: AudioSensitivity, zOrder: baseZ));
+                                                        sensitivity: _config.AudioSensitivity, zOrder: baseZ));
                         break;
                     case AudioZoneMode.SolidRainbow:
                         layers.Add(new AudioVolumeLayer(id, _sensors, mask, Rgb.White, rainbow: true,
-                                                        sensitivity: AudioSensitivity, zOrder: baseZ));
+                                                        sensitivity: _config.AudioSensitivity, zOrder: baseZ));
                         break;
                     default:
-                        layers.Add(new AudioReactiveLayer(id, _sensors, mask, sensitivity: AudioSensitivity, zOrder: baseZ));
+                        layers.Add(new AudioReactiveLayer(id, _sensors, mask, sensitivity: _config.AudioSensitivity, zOrder: baseZ));
                         break;
                 }
                 break;

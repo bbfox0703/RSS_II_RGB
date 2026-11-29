@@ -372,21 +372,24 @@ internal sealed partial class MainViewModel : ObservableObject
         double[] percent = { (double)Pct1, (double)Pct2, (double)Pct3 };
         double[] temp = { (double)Temp1, (double)Temp2, (double)Temp3 };
 
-        _controller.EnableReactive = EnableReactive;
-        _controller.EnableAudio = EnableAudio;
-        _controller.EnableStarlight = EnableStarlight;
-        _controller.AudioSensitivity = AudioSensitivity;
-        _controller.AudioLayout = AudioLayout;
-        _controller.AudioBarsBassMultiplier = AudioBarsBassMultiplier;
-        _controller.AudioBarsMidMultiplier = AudioBarsMidMultiplier;
-        _controller.AudioBarsTrebleMultiplier = AudioBarsTrebleMultiplier;
-        _controller.ShowMetrics = ShowMetrics;
-        _controller.MetricLayout = MetricLayout;
-        _controller.PercentThresholds = percent;
-        _controller.TempThresholds = temp;
-
-        var rgb = new Rgb(PickedColor.R, PickedColor.G, PickedColor.B);
-        _controller.SetGlobalEffect(SelectedEffect, rgb, BrightnessPercent / 100.0);
+        _controller.Apply(new ControllerConfig
+        {
+            GlobalEffect = SelectedEffect,
+            GlobalColor = new Rgb(PickedColor.R, PickedColor.G, PickedColor.B),
+            Brightness = BrightnessPercent / 100.0,
+            EnableReactive = EnableReactive,
+            EnableAudio = EnableAudio,
+            EnableStarlight = EnableStarlight,
+            AudioSensitivity = AudioSensitivity,
+            AudioLayout = AudioLayout,
+            AudioBarsBassMultiplier = AudioBarsBassMultiplier,
+            AudioBarsMidMultiplier = AudioBarsMidMultiplier,
+            AudioBarsTrebleMultiplier = AudioBarsTrebleMultiplier,
+            ShowMetrics = ShowMetrics,
+            MetricLayout = MetricLayout,
+            PercentThresholds = new Thresholds(percent[0], percent[1], percent[2]),
+            TempThresholds = new Thresholds(temp[0], temp[1], temp[2]),
+        });
 
         AppSettings s = _settings.Settings;
         s.GlobalEffect = SelectedEffect;

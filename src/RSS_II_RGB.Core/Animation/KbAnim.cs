@@ -17,7 +17,7 @@ public sealed class KbAnim
 {
     public const byte CurrentVersion = 1;
 
-    private readonly int[] _frameEndMs; // cumulative end time (exclusive) of each frame
+    private readonly long[] _frameEndMs; // cumulative end time (exclusive) of each frame
 
     public KbAnim(int cols, int rows, IReadOnlyList<Frame> frames)
     {
@@ -34,8 +34,8 @@ public sealed class KbAnim
         Rows = rows;
         Frames = frames;
 
-        _frameEndMs = new int[frames.Count];
-        int acc = 0;
+        _frameEndMs = new long[frames.Count];
+        long acc = 0;
         for (int i = 0; i < frames.Count; i++)
         {
             if (frames[i].Pixels.Length != cols * rows)
@@ -58,7 +58,7 @@ public sealed class KbAnim
     public IReadOnlyList<Frame> Frames { get; }
 
     /// <summary>Sum of all frame delays; the loop period.</summary>
-    public int TotalDurationMs { get; }
+    public long TotalDurationMs { get; }
 
     /// <summary>One frame: a Cols*Rows RGB grid (row-major: row*Cols + col) plus its display delay.</summary>
     public sealed class Frame
@@ -81,15 +81,9 @@ public sealed class KbAnim
             return Frames[0];
         }
 
-        int t = (int)(((long)elapsed.TotalMilliseconds % TotalDurationMs + TotalDurationMs) % TotalDurationMs);
-        for (int i = 0; i < _frameEndMs.Length; i++)
-        {
-            if (t < _frameEndMs[i])
-            {
-                return Frames[i];
-            }
-        }
-        return Frames[^1];
+        long t = ((long)elapsed.TotalMilliseconds % TotalDurationMs + TotalDurationMs) % TotalDurationMs;
+        int index = Array.BinarySearch(_frameEndMs, t + 1); // the first frame that ends after t
+        return Frames[index >= 0 ? index : ~index];
     }
 
     public void Save(string path)

@@ -21,7 +21,7 @@ plus reactive, audio, and metric effects the firmware will never have.
 A frame is built by a `Compositor` from an ordered list of `IEffectLayer`s:
 
 - Each layer has a **generator** (`Render`), a **key mask** (which LEDs it
-  applies to), a **blend mode** (Normal / Additive / Multiply / Max), and a
+  applies to), a **blend mode** (see `BlendMode`), and a
   **z‑order**.
 - The compositor renders each layer (z ascending) into a scratch buffer, then
   blends it into the frame using the layer's mask + blend.
@@ -41,15 +41,16 @@ reads top‑down regardless of how many zones exist:
 | 20 000+ | Audio zones | zone spectrum/volume |
 | 10 000+ | Other zones | static zone effects |
 | 1 000 | Audio overlay | global spectrum or bars (Over) |
-| 500 | Starlight overlay | twinkling stars over the base (Over) |
+| 500 | Starlight overlay | twinkling stars over the base (Alpha) |
 | 250 | Base brightness | Multiply dimming the base effect only |
 | 0 | Base effect | main‑UI effect over every key |
 
 Reactive, Starlight and the global Audio overlay are independent main‑UI toggles,
 not effect modes. Reactive composites **Additive** (flares add light, idle frames
-stay transparent); Starlight and Audio use **`Over`** (a non‑black source replaces
-the base so the stars/spectrum/bars stay legible even on bright effects, while black
-is transparent). Reactive outranks Audio outranks Starlight; all stay below the
+stay transparent); Audio uses **`Over`** (a non‑black source replaces the base so the
+spectrum/bars stay legible even on bright effects, while black is transparent);
+Starlight uses **`Alpha`** (each star mixes with the base by its intensity, so it fades
+in and out of it). Reactive outranks Audio outranks Starlight; all stay below the
 metric bars.
 
 **Base brightness** is itself a layer: a `Multiply` of a grey at z 250, masked to
@@ -78,8 +79,10 @@ Three threads:
   lock‑free `ConcurrentQueue`.
 
 Effect changes are applied by swapping the compositor's layer set on the engine
-thread (a volatile "pending layers" reference), so the compositor is only ever
-mutated by one thread.
+thread (an exchanged "pending layers" reference), so the compositor is only ever
+mutated by one thread. A layer with a history (`IStatefulLayer`: stars, key fades,
+ripples) takes it over from its predecessor, so a settings change does not restart it.
+A layer that throws is left out of the frame and logged.
 
 **Connection lifecycle.** `KeyboardController` runs a fourth background loop that
 detects the keyboard, drives it, and reconnects after an unplug. It polls

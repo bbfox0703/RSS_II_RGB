@@ -5,7 +5,7 @@ namespace RSS_II_RGB.Core.Rendering;
 /// <summary>
 /// A reusable per-LED colour buffer (one frame), sized to the connected keyboard.
 /// Indexed by render order (same order as the profile's <see cref="KeyboardProfile.Keys"/>).
-/// Reused across ticks so the render loop allocates nothing on the hot path.
+/// Reused across ticks, so a frame is not allocated per tick.
 /// </summary>
 public sealed class LedFrame
 {

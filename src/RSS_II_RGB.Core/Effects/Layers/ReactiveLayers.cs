@@ -7,7 +7,7 @@ namespace RSS_II_RGB.Core.Effects.Layers;
 /// Lights each pressed key and fades it out. Additive overlay — sits on top of
 /// a base layer. Persistent (always listening); individual presses are transient.
 /// </summary>
-public sealed class KeypressFadeLayer : IEffectLayer
+public sealed class KeypressFadeLayer : IStatefulLayer
 {
     private readonly struct Active
     {
@@ -33,6 +33,8 @@ public sealed class KeypressFadeLayer : IEffectLayer
     public BlendMode Blend => BlendMode.Additive;
     public KeyMask Mask => KeyMask.All;
     public bool IsComplete => false;
+
+    public void AdoptState(IEffectLayer previous) => _active.AddRange(((KeypressFadeLayer)previous)._active);
 
     public void Render(Span<Rgb> target, in EffectContext ctx)
     {
@@ -64,7 +66,7 @@ public sealed class KeypressFadeLayer : IEffectLayer
 /// Additive overlay. Distance is Euclidean in grid (row, col) space — an
 /// approximation, since only grid (not pixel) coordinates are available.
 /// </summary>
-public sealed class RippleLayer : IEffectLayer
+public sealed class RippleLayer : IStatefulLayer
 {
     private readonly struct Active
     {
@@ -96,6 +98,8 @@ public sealed class RippleLayer : IEffectLayer
     public BlendMode Blend => BlendMode.Additive;
     public KeyMask Mask => KeyMask.All;
     public bool IsComplete => false;
+
+    public void AdoptState(IEffectLayer previous) => _active.AddRange(((RippleLayer)previous)._active);
 
     public void Render(Span<Rgb> target, in EffectContext ctx)
     {

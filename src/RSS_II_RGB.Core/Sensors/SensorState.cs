@@ -71,10 +71,30 @@ public sealed class SensorState
     }
 
     /// <summary>Copy the latest audio band magnitudes into <paramref name="dest"/>; returns the count copied.</summary>
+    /// <remarks>
+    /// The whole spectrum is always covered: a source with more bands than <paramref name="dest"/> holds is averaged
+    /// into it, not cut off.
+    /// </remarks>
     public int CopyAudioBands(Span<double> dest)
     {
         lock (_gate)
         {
+            if (_audioBands.Length > dest.Length)
+            {
+                for (int i = 0; i < dest.Length; i++)
+                {
+                    int from = i * _audioBands.Length / dest.Length;
+                    int to = (i + 1) * _audioBands.Length / dest.Length;
+                    double sum = 0;
+                    for (int b = from; b < to; b++)
+                    {
+                        sum += _audioBands[b];
+                    }
+                    dest[i] = sum / (to - from);
+                }
+                return dest.Length;
+            }
+
             int n = Math.Min(dest.Length, _audioBands.Length);
             _audioBands.AsSpan(0, n).CopyTo(dest);
             return n;

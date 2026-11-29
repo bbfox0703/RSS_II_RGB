@@ -6,21 +6,29 @@ namespace RSS_II_RGB.Core.Effects;
 /// <summary>
 /// Holds the ordered layer stack and composites it into a frame each tick.
 /// Renders each layer (z ascending) into a reused scratch buffer, then blends
-/// it into the frame per the layer's mask + blend mode. Completed layers are
-/// dropped after compositing.
+/// it into the frame per the layer's mask + blend mode. Layers of one z-order are drawn
+/// in the order they were added. A layer that throws is left out of that frame.
+/// Completed layers are dropped after compositing.
 /// </summary>
 public sealed class Compositor
 {
     private readonly List<IEffectLayer> _layers = new();
     private readonly Rgb[] _scratch;
-    private bool _needsSort;
+    private readonly byte[] _coverage;
 
     /// <summary>Defaults to the Scope II LED count (used by tests).</summary>
     public Compositor() : this(ScopeIILayout.Profile.LedCount)
     {
     }
 
-    public Compositor(int ledCount) => _scratch = new Rgb[ledCount];
+    public Compositor(int ledCount)
+    {
+        _scratch = new Rgb[ledCount];
+        _coverage = new byte[ledCount];
+    }
+
+    /// <summary>Called on the composing thread when a layer throws.</summary>
+    public Action<IEffectLayer, Exception>? LayerFaulted { get; set; }
 
     public int LedCount => _scratch.Length;
 
@@ -28,8 +36,8 @@ public sealed class Compositor
 
     public void Add(IEffectLayer layer)
     {
-        _layers.Add(layer);
-        _needsSort = true;
+        int index = _layers.FindLastIndex(l => l.ZOrder <= layer.ZOrder) + 1;
+        _layers.Insert(index, layer);
     }
 
     public void Remove(string id) => _layers.RemoveAll(l => l.Id == id);
@@ -44,12 +52,6 @@ public sealed class Compositor
                 $"The compositor has {_scratch.Length} LEDs, the frame {frame.Length}, the layout {ctx.Layout.LedCount}.");
         }
 
-        if (_needsSort)
-        {
-            _layers.Sort(static (a, b) => a.ZOrder.CompareTo(b.ZOrder));
-            _needsSort = false;
-        }
-
         frame.Clear();
         Span<Rgb> framePixels = frame.Pixels;
         Span<Rgb> scratch = _scratch;
@@ -57,10 +59,35 @@ public sealed class Compositor
         foreach (IEffectLayer layer in _layers)
         {
             scratch.Clear();
-            layer.Render(scratch, ctx);
+            var coverageLayer = layer.Blend == BlendMode.Alpha ? layer as ICoverageLayer : null;
+            try
+            {
+                layer.Render(scratch, ctx);
+                if (coverageLayer is not null)
+                {
+                    Array.Clear(_coverage);
+                    coverageLayer.RenderCoverage(_coverage);
+                }
+            }
+            catch (Exception ex)
+            {
+                LayerFaulted?.Invoke(layer, ex);
+                continue;
+            }
 
             KeyMask mask = layer.Mask;
             BlendMode mode = layer.Blend;
+            if (coverageLayer is not null)
+            {
+                for (int i = 0; i < framePixels.Length; i++)
+                {
+                    if (_coverage[i] != 0 && mask.Contains(i))
+                    {
+                        framePixels[i] = Rgb.Lerp(framePixels[i], scratch[i], _coverage[i] / 255f);
+                    }
+                }
+                continue;
+            }
             for (int i = 0; i < framePixels.Length; i++)
             {
                 if (mask.Contains(i))

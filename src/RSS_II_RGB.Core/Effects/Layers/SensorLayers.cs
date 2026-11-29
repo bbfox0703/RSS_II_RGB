@@ -58,12 +58,12 @@ public sealed class TempIndicatorLayer : IEffectLayer
 /// (low frequencies on the left). Hue tracks the band, brightness its magnitude.
 /// Black when nothing is playing. The blend mode is configurable: a zone uses
 /// <see cref="BlendMode.Normal"/> (opaque on its keys), while a global overlay
-/// uses <see cref="BlendMode.Additive"/> so silent frames let the base show through.
+/// uses <see cref="BlendMode.Over"/> so silent frames let the base show through.
 /// </summary>
 public sealed class AudioReactiveLayer : IEffectLayer
 {
     private readonly SensorState _state;
-    private readonly double[] _bands = new double[64];
+    private readonly double[] _bands = new double[CoreConstants.AudioBandCount];
     private readonly double _sensitivity;
 
     public AudioReactiveLayer(string id, SensorState state, KeyMask mask, double sensitivity = 1.0,
@@ -114,7 +114,7 @@ public sealed class AudioVolumeLayer : IEffectLayer
     private readonly Rgb _color;
     private readonly bool _rainbow;
     private readonly double _sensitivity;
-    private readonly double[] _bands = new double[64];
+    private readonly double[] _bands = new double[CoreConstants.AudioBandCount];
 
     public AudioVolumeLayer(string id, SensorState state, KeyMask mask, Rgb color, bool rainbow,
                             double sensitivity = 1.0, int zOrder = 0)
@@ -205,7 +205,7 @@ public sealed class AudioBarsLayer : IEffectLayer
         int n = _state.CopyAudioBands(_bands);
         if (n <= 0)
         {
-            return; // silent — additive black, base shows through
+            return; // silent — black is transparent under Over, so the base shows through
         }
 
         DrawBar(target, _bass, RegionLevel(n, CoreConstants.AudioMinHz, CoreConstants.AudioBassMaxHz) * _bassMul, hue: 0.00);   // red

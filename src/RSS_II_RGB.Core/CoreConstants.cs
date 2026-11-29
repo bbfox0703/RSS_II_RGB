@@ -44,6 +44,10 @@ public static class CoreConstants
     // ----- Render loop -----
     public const int DefaultTargetFps = 40; // device sustains ~42 FPS
 
+    // Windows repeats a held key after 1 s at the latest, and then at least every 400 ms. A longer gap between two
+    // key-downs means the key-up between them was lost.
+    public const long MaxKeyRepeatGapMs = 1100;
+
     // ----- Logging -----
     // One folder under Logs\ per process.
     public const string LogComponentApp = "App";

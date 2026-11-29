@@ -31,7 +31,7 @@
 | G8 | 裝置 HID I/O 與 profile | 12 | Medium | Win32KeyboardDevice、NativeMethods、KeyboardProfile |
 | G9 | GIF 匯入與 .kbanim | 23 | Medium | GifImportService、GifCropWindow、GifBakeHost、KbAnim |
 | G10 | 建置、發佈與 CI | 22 | Medium | release.yml、csproj、build.ps1 |
-| G11 | App UI 與平台服務其餘項 | 10 | Low | Program、TrayIconManager、L、Win32StartupManager |
+| G11 | App UI 與平台服務其餘項 | 11 | High | Program、TrayIconManager、L、Win32StartupManager |
 
 ## G1 — 關機與生命週期
 
@@ -75,21 +75,21 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | Medium | `ApplyPendingLayers` 的「先讀、再設 null」不是原子操作，新的 layer set 可能遺失（lost update） | Code | Open |  |  |
-| B-02 | Medium | `Compose` / `layer.Render` 的例外沒有被隔離 | Code | Open |  | 觸發路徑含 C-09、B-09 |
-| B-04 | Low | 每次 UI 變更都重建 layer | Code | Open |  | 與 E-22 同源 |
-| B-05 | Low | `Over` 是「非黑即不透明」的二元判斷 | Code+HW | Open |  |  |
-| B-06 | Low | `_heldKeys` 遺失 key‑up 後沒有任何復原機制 | Code | Open |  |  |
-| B-10 | Low | Audio band 數量的假設不一致 | Code | Open |  |  |
-| E-09 | Low | `Rebuild()` 同時被 UI 與 lifecycle 執行緒呼叫，連線瞬間可能套用舊的設定 | Code | Open |  |  |
-| E-22 | Low | 任何 UI 變更都重建整個 layer stack，有狀態的層因此重置，且拖曳時大量配置 | Code | Open |  | 與 B-04 同源 |
-| B-11 | Nit | 每次連線時，engine 在第一次 `SetEffectLayers` 之前就開始寫 frame | Code+HW | Open |  |  |
-| B-12 | Nit | `List.Sort` 不穩定 | Code | Open |  |  |
-| B-13 | Nit | 熱路徑上還有少量每幀配置（介面列舉器、`Task.Delay`） | Partial | Open |  |  |
-| B-14 | Nit | `GifLayer` 每幀用 `FrameAt` 線性掃描 | Code | Open |  | 與 D-15、D-22 重疊 |
-| B-15 | Nit | Starlight 加權抽籤的 fallback `keys[^1]` 在浮點誤差下可能選到權重為 0 的鍵（違反「不相鄰」規則） | Code | Open |  |  |
-| B-16 | Nit | `Rgb.FromHsv` 沒有夾住 s/v，`Lerp` 用截斷 | Code | Open |  |  |
-| B-17 | Nit | 文件 / 註解漂移（blend 模式、LED 數、「no log spam」） | Partial | Open |  |  |
+| B-01 | Medium | `ApplyPendingLayers` 的「先讀、再設 null」不是原子操作，新的 layer set 可能遺失（lost update） | Code | Fixed |  | [G4-RENDER-2026-11-29] 競態本身沒有自動化測試 |
+| B-02 | Medium | `Compose` / `layer.Render` 的例外沒有被隔離 | Code | Fixed |  | [G4-RENDER-2026-11-29] 故障的 layer 每幀略過而不是永久停用，恢復後自動回來 |
+| B-04 | Low | 每次 UI 變更都重建 layer | Code | Fixed |  | [G4-RENDER-2026-11-29] |
+| B-05 | Low | `Over` 是「非黑即不透明」的二元判斷 | Code+HW | Fixed |  | [G4-RENDER-2026-11-29] 目視待使用者確認 |
+| B-06 | Low | `_heldKeys` 遺失 key‑up 後沒有任何復原機制 | Code | Fixed |  | [G4-RENDER-2026-11-29] |
+| B-10 | Low | Audio band 數量的假設不一致 | Code | Fixed |  | [G4-RENDER-2026-11-29] 來源 band 較多時平均，不截斷 |
+| E-09 | Low | `Rebuild()` 同時被 UI 與 lifecycle 執行緒呼叫，連線瞬間可能套用舊的設定 | Code | Fixed |  | [G4-RENDER-2026-11-29] `ControllerConfig` 一次交換 |
+| E-22 | Low | 任何 UI 變更都重建整個 layer stack，有狀態的層因此重置，且拖曳時大量配置 | Code | Fixed |  | [G4-RENDER-2026-11-29] 報告說 GIF 會從頭播不正確（見 B-04） |
+| B-11 | Nit | 每次連線時，engine 在第一次 `SetEffectLayers` 之前就開始寫 frame | Code+HW | Fixed |  | [G4-RENDER-2026-11-29] 目視待使用者確認 |
+| B-12 | Nit | `List.Sort` 不穩定 | Code | Fixed |  | [G4-RENDER-2026-11-29] |
+| B-13 | Nit | 熱路徑上還有少量每幀配置（介面列舉器、`Task.Delay`） | Code | Fixed |  | [G4-RENDER-2026-11-29] `Task.Delay` 的配置保留，註解已改 |
+| B-14 | Nit | `GifLayer` 每幀用 `FrameAt` 線性掃描 | Code | Fixed |  | [G4-RENDER-2026-11-29] D-15 的 `KbAnim` 部分一併修好 |
+| B-15 | Nit | Starlight 加權抽籤的 fallback `keys[^1]` 在浮點誤差下可能選到權重為 0 的鍵（違反「不相鄰」規則） | Code | Fixed |  | [G4-RENDER-2026-11-29] |
+| B-16 | Nit | `Rgb.FromHsv` 沒有夾住 s/v，`Lerp` 用截斷 | Code | Fixed |  | [G4-RENDER-2026-11-29] |
+| B-17 | Nit | 文件 / 註解漂移（blend 模式、LED 數、「no log spam」） | Code | Fixed |  | [G4-RENDER-2026-11-29] |
 
 ## G5 — SensorsHost pipe 與 helper 生命週期
 
@@ -136,7 +136,7 @@
 | A-06 | Low | `[UnmanagedCallersOnly] HookProc` 完全沒有例外防護，任何 subscriber 拋例外都會讓程序直接 FailFast（潛在問題） | Code | Open |  |  |
 | A-11 | Low | Hook 不過濾 injected 事件，而且即使 Reactive 關閉也常駐一個全域 hook | Code | Open |  |  |
 | E-18 | Low | Hook 安裝失敗（`IsInstalled == false`）沒有被檢查，Reactive 靜默失效 | Code | Open |  | 與 A-05 重複 |
-| A-17 | Nit | `KeyEvent.KeyId` 對沒有 LED 的鍵填 0，和 ESCAPE 的 key id 相同 | Code | Open |  |  |
+| A-17 | Nit | `KeyEvent.KeyId` 對沒有 LED 的鍵填 0，和 ESCAPE 的 key id 相同 | Code | Open |  | `TimestampMs` 已由 B-06 使用；剩 `KeyId` 哨兵值 |
 
 ## G8 — 裝置 HID I/O 與 profile
 
@@ -174,7 +174,7 @@
 | D-13 | Low | Grid 尺寸寫死為 `CoreConstants`，沒有跟連線中的 `KeyboardProfile` 對應（§8 合約） | Code | Open |  |  |
 | D-14 | Low | 忽略 helper 的 exit code | Code | Open |  |  |
 | E-10 | Low | GIF 匯入沒有重入防護 | Code | Open |  | 與 D-01、D-05 重複 |
-| D-15 | Nit | `TotalDurationMs` / `totalMs` 為 `int` 累加，可能溢位 | Code | Open |  | 與 B-14 重疊 |
+| D-15 | Nit | `TotalDurationMs` / `totalMs` 為 `int` 累加，可能溢位 | Code | Open |  | `KbAnim` 已改 long（B-14）；剩 GifBakeHost 的 `totalMs` |
 | D-16 | Nit | `Load` 遇到截斷檔時拋 `EndOfStreamException`，與文件宣稱的 `InvalidDataException` 不一致 | Code | Open |  |  |
 | D-17 | Nit | `LocateHelper` dev fallback 使用 `string.Replace`，會取代路徑中所有符合的片段 | Code | Open |  | 與 C-22、F-19 同類 |
 | D-18 | Nit | Request 經由 `%TEMP%` JSON 傳遞，helper 完全信任 `OutputPath` | Partial | Open |  |  |
@@ -224,3 +224,4 @@
 | E-24 | Nit | 在地化缺口 | Code | Open |  | 與 D-10 相關 |
 | E-25 | Nit | 以 `--minimized` 啟動時，視窗會先顯示再隱藏（閃一下） | Code | Open |  |  |
 | X-04 | Low | `KeyboardController`、hook 與關機流程沒有自動化測試 | Code | Open |  | App 測試專案已建立（G2）；其餘需先做 E-13 的注入 |
+| X-06 | High | Avalonia 12.2 升級後沒有系統匣圖示：縮到系統匣後無法叫回或結束 | Code+HW | Fixed |  | [TRAY-ICON-2026-11-29] 由使用者回報；升級造成的迴歸 |

@@ -9,20 +9,22 @@ public readonly record struct Rgb(byte R, byte G, byte B)
     /// <summary>Scale every channel by <paramref name="k"/> (clamped to 0..255).</summary>
     public Rgb Scale(float k) => new(ScaleChannel(R, k), ScaleChannel(G, k), ScaleChannel(B, k));
 
-    /// <summary>Linear interpolation between two colours; <paramref name="t"/> clamped to 0..1.</summary>
+    /// <summary>Linear interpolation between two colours; <paramref name="t"/> clamped to 0..1, NaN is 0.</summary>
     public static Rgb Lerp(Rgb a, Rgb b, float t)
     {
-        t = Math.Clamp(t, 0f, 1f);
+        t = float.IsNaN(t) ? 0f : Math.Clamp(t, 0f, 1f);
         return new Rgb(
-            (byte)(a.R + (b.R - a.R) * t),
-            (byte)(a.G + (b.G - a.G) * t),
-            (byte)(a.B + (b.B - a.B) * t));
+            (byte)(a.R + (b.R - a.R) * t + 0.5f),
+            (byte)(a.G + (b.G - a.G) * t + 0.5f),
+            (byte)(a.B + (b.B - a.B) * t + 0.5f));
     }
 
-    /// <summary>HSV (all components 0..1) to RGB. Used by rainbow/wave generators.</summary>
+    /// <summary>HSV to RGB: the hue wraps, the others are clamped to 0..1; a value that is no number is 0. Used by rainbow/wave generators.</summary>
     public static Rgb FromHsv(double h, double s, double v)
     {
-        h -= Math.Floor(h); // wrap into [0,1)
+        h = double.IsFinite(h) ? h - Math.Floor(h) : 0; // wrap into [0,1)
+        s = double.IsNaN(s) ? 0 : Math.Clamp(s, 0, 1);
+        v = double.IsNaN(v) ? 0 : Math.Clamp(v, 0, 1);
         double r = 0, g = 0, b = 0;
         int i = (int)(h * 6) % 6;
         double f = h * 6 - Math.Floor(h * 6);

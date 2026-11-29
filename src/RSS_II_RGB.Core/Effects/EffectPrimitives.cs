@@ -28,6 +28,12 @@ public enum BlendMode
     /// stay legible on top of bright effects (audio bars / spectrum).
     /// </summary>
     Over,
+
+    /// <summary>
+    /// Mix by the coverage an <see cref="ICoverageLayer"/> reports per key: 0 shows the layer below, 255 the source.
+    /// Use for overlays that fade in and out.
+    /// </summary>
+    Alpha,
 }
 
 /// <summary>

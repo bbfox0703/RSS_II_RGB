@@ -27,7 +27,7 @@ public sealed class MetricOverlayLayer : IEffectLayer
     private static readonly Rgb NoData = new(40, 40, 40);
 
     private readonly SensorState _state;
-    private readonly IReadOnlyList<MetricBar> _bars;
+    private readonly MetricBar[] _bars; // an array: enumerating the interface allocates per frame
     private readonly double[] _percentThresholds; // [t1, t2, t3]
     private readonly double[] _tempThresholds;
 
@@ -41,7 +41,7 @@ public sealed class MetricOverlayLayer : IEffectLayer
 
         Id = id;
         _state = state;
-        _bars = bars;
+        _bars = bars.ToArray();
         _percentThresholds = percentThresholds;
         _tempThresholds = tempThresholds;
         ZOrder = zOrder;
