@@ -13,10 +13,10 @@ internal enum AudioZoneMode
 
 /// <summary>
 /// A user-defined group of keys with its own effect — the Synapse-style override
-/// layered on top of the global effect.
+/// layered on top of the global effect. Keys are named by device key id, which is the same on every profile.
 /// </summary>
 internal sealed record Zone(
-    IReadOnlyList<int> KeyIndices,
+    IReadOnlyList<byte> KeyIds,
     EffectChoice Effect,
     Rgb Color,
     AudioZoneMode AudioMode = AudioZoneMode.Spectrum);
@@ -25,11 +25,11 @@ internal sealed record Zone(
 internal static class ZoneMapping
 {
     public static Zone ToZone(ZoneSetting setting)
-        => new(setting.KeyIndices, setting.Effect, ParseRgb(setting.ColorHex), setting.AudioMode);
+        => new(Array.ConvertAll(setting.KeyIds ?? Array.Empty<int>(), static id => (byte)id), setting.Effect, ParseRgb(setting.ColorHex), setting.AudioMode);
 
     public static ZoneSetting ToSetting(Zone zone) => new()
     {
-        KeyIndices = zone.KeyIndices is int[] arr ? arr : zone.KeyIndices.ToArray(),
+        KeyIds = zone.KeyIds.Select(static id => (int)id).ToArray(),
         Effect = zone.Effect,
         ColorHex = $"{zone.Color.R:X2}{zone.Color.G:X2}{zone.Color.B:X2}",
         AudioMode = zone.AudioMode,

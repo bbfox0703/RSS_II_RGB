@@ -16,13 +16,6 @@ namespace RSS_II_RGB.Core.Device;
 /// </summary>
 public static class DirectProtocol
 {
-    /// <summary>Scope II frame size (8 * 65 = 520) — the default profile / tests.</summary>
-    public const int FrameBufferSize = CoreConstants.PacketsPerFrame * CoreConstants.ReportLength;
-
-    /// <summary>Serialise a frame for the default Scope II profile.</summary>
-    public static void BuildFrame(ReadOnlySpan<Rgb> pixels, Span<byte> dest)
-        => BuildFrame(ScopeIILayout.Profile, pixels, dest);
-
     /// <summary>
     /// Serialise <paramref name="pixels"/> (one per LED, render order) into
     /// <paramref name="dest"/> (>= <paramref name="profile"/>.FrameBufferSize bytes)

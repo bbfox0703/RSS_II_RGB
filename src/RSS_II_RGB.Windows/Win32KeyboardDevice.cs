@@ -17,21 +17,30 @@ namespace RSS_II_RGB.Windows;
 /// </summary>
 public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
 {
-    public Task<IKeyboardDevice?> FindAsync(CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
+    private static readonly string VendorToken = $"vid_{WindowsConstants.AsusVendorId:x4}";
+    private static readonly string[] ProductTokens =
+        Array.ConvertAll(WindowsConstants.ProductIds.ToArray(), static id => $"pid_{id:x4}");
 
+    public async Task<IKeyboardDevice?> FindAsync(CancellationToken ct = default)
+    {
+        // The enumeration and the open have no asynchronous form.
+        SafeFileHandle? handle = await Task.Run(Open, ct).ConfigureAwait(false);
+        return handle is null ? null : await Win32KeyboardDevice.CreateAsync(handle, ct).ConfigureAwait(false);
+    }
+
+    private static SafeFileHandle? Open()
+    {
         string? path = FindControlInterfacePath();
         if (path is null)
         {
-            return Task.FromResult<IKeyboardDevice?>(null);
+            return null;
         }
 
         SafeFileHandle handle = NativeMethods.CreateFileW(
             path,
             NativeMethods.GENERIC_READ | NativeMethods.GENERIC_WRITE,
             NativeMethods.FILE_SHARE_READ | NativeMethods.FILE_SHARE_WRITE,
-            0, NativeMethods.OPEN_EXISTING, 0, 0);
+            0, NativeMethods.OPEN_EXISTING, NativeMethods.FILE_FLAG_OVERLAPPED, 0);
 
         if (handle.IsInvalid)
         {
@@ -43,9 +52,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
             }
             throw new Win32Exception(error, "Opening the keyboard failed.");
         }
-
-        // Both supported PIDs (Scope II RX / NX) share the one layout profile.
-        return Task.FromResult<IKeyboardDevice?>(new Win32KeyboardDevice(handle, ScopeIILayout.Profile));
+        return handle;
     }
 
     private static bool IsInUse(int error)
@@ -83,7 +90,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
                 }
 
                 // Cheap path-token filter before opening anything.
-                if (!ContainsToken(path, WindowsConstants.VendorIdToken) ||
+                if (!ContainsToken(path, VendorToken) ||
                     !MatchesAnyProductId(path) ||
                     !ContainsToken(path, WindowsConstants.ControlInterfaceToken))
                 {
@@ -166,7 +173,9 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
                 return false;
             }
             return caps.UsagePage == WindowsConstants.ControlUsagePage
-                && caps.Usage == WindowsConstants.ControlUsage;
+                && caps.Usage == WindowsConstants.ControlUsage
+                && caps.InputReportByteLength == CoreConstants.ReportLength
+                && caps.OutputReportByteLength == CoreConstants.ReportLength;
         }
         finally
         {
@@ -180,7 +189,7 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
     // True when the path names any supported keyboard PID.
     private static bool MatchesAnyProductId(string path)
     {
-        foreach (string token in WindowsConstants.ProductIdTokens)
+        foreach (string token in ProductTokens)
         {
             if (ContainsToken(path, token))
             {
@@ -192,137 +201,144 @@ public sealed class Win32KeyboardDeviceFactory : IKeyboardDeviceFactory
 }
 
 /// <summary>
-/// Drives the keyboard over the opened HID control interface. Synchronous Win32
-/// calls run on the engine's background thread (never the UI thread), so the
-/// async methods complete inline.
+/// An open keyboard. All I/O is overlapped and has a time limit, so a device that is there but does not answer cannot
+/// hold the caller. Unlike the vendor code, the acknowledgement of a Direct packet is not read: the USB back-pressure
+/// paces the writes, and the driver drops what piles up. A query therefore flushes the queue first.
 /// </summary>
 public sealed class Win32KeyboardDevice : IKeyboardDevice
 {
-    private readonly SafeFileHandle _handle;
-    private readonly KeyboardProfile _profile;
+    private readonly FileStream _stream;
     private readonly byte[] _frameBuffer;
+    private readonly SemaphoreSlim _gate = new(1, 1); // a command must not land between the packets of a frame
+    private CancellationTokenSource _timeout = new();
 
-    internal Win32KeyboardDevice(SafeFileHandle handle, KeyboardProfile profile)
+    private Win32KeyboardDevice(FileStream stream, DeviceInfo info)
     {
-        _handle = handle;
-        _profile = profile;
-        _frameBuffer = new byte[profile.FrameBufferSize];
+        _stream = stream;
+        Info = info;
+        Profile = ScopeIILayout.ProfileFor(info.LayoutId);
+        _frameBuffer = new byte[Profile.FrameBufferSize];
     }
 
-    public bool IsOpen => !_handle.IsInvalid && !_handle.IsClosed;
+    public KeyboardProfile Profile { get; }
 
-    public KeyboardProfile Profile => _profile;
+    public DeviceInfo Info { get; }
 
-    public Task WriteFrameAsync(LedFrame frame, CancellationToken ct = default)
+    /// <summary>Takes over the handle, and reads what the keyboard is.</summary>
+    internal static async Task<Win32KeyboardDevice> CreateAsync(SafeFileHandle handle, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-
-        DirectProtocol.BuildFrame(_profile, frame.Pixels, _frameBuffer);
-        for (int p = 0; p < _profile.PacketsPerFrame; p++)
+        var stream = new FileStream(handle, FileAccess.ReadWrite, bufferSize: 0, isAsync: true);
+        try
         {
-            WriteReport(_frameBuffer.AsSpan(p * CoreConstants.ReportLength, CoreConstants.ReportLength));
+            byte[]? version = await QueryAsync(stream, CoreConstants.QueryVersion, ct).ConfigureAwait(false);
+            byte[]? layout = await QueryAsync(stream, CoreConstants.QueryLayout, ct).ConfigureAwait(false);
+            return new Win32KeyboardDevice(stream, new DeviceInfo(
+                version is null ? "unknown" : DeviceQuery.FirmwareVersion(version),
+                layout is null ? -1 : DeviceQuery.LayoutId(layout)));
         }
-        return Task.CompletedTask;
+        catch
+        {
+            await stream.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
-    public Task ApplyHardwareEffectAsync(HardwareEffect effect, CancellationToken ct = default)
+    // Null when the keyboard does not answer in time.
+    private static async Task<byte[]?> QueryAsync(FileStream stream, byte query, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
+        var report = new byte[CoreConstants.ReportLength];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(WindowsConstants.QueryTimeout);
+        try
+        {
+            NativeMethods.HidD_FlushQueue(stream.SafeFileHandle);
+            DeviceQuery.Build(query, report);
+            await stream.WriteAsync(report, timeout.Token).ConfigureAwait(false);
+            while (true)
+            {
+                int read = await stream.ReadAsync(report, timeout.Token).ConfigureAwait(false);
+                if (DeviceQuery.IsReply(query, report.AsSpan(0, read)))
+                {
+                    return report;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
 
-        Span<byte> buf = stackalloc byte[CoreConstants.ReportLength];
-        buf.Clear();
-        buf[1] = CoreConstants.CmdEffect;
-        buf[2] = CoreConstants.EffectArg;
-        buf[3] = (byte)effect.Kind;
-        buf[4] = 0x00;
-        buf[5] = effect.Speed;
-        buf[6] = effect.Brightness;
-        buf[7] = effect.Kind == HardwareEffectKind.Breathing ? CoreConstants.EffectColorModeSpecific : (byte)0x00;
-        buf[8] = 0x00; // direction
-        buf[9] = CoreConstants.EffectPerLedFlag;
+    public async Task WriteFrameAsync(LedFrame frame, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            DirectProtocol.BuildFrame(Profile, frame.Pixels, _frameBuffer);
+            await WriteAsync(_frameBuffer).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task ApplyHardwareEffectAsync(HardwareEffect effect, CancellationToken ct = default)
+    {
+        var report = new byte[CoreConstants.ReportLength];
+        report[1] = CoreConstants.CmdEffect;
+        report[2] = CoreConstants.EffectArg;
+        report[3] = (byte)effect.Kind;
+        report[4] = 0x00;
+        report[5] = effect.Speed;
+        report[6] = effect.Brightness;
+        report[7] = effect.Kind == HardwareEffectKind.Breathing ? CoreConstants.EffectColorModeSpecific : (byte)0x00;
+        report[8] = 0x00; // direction
+        report[9] = CoreConstants.EffectPerLedFlag;
         if (effect.Kind != HardwareEffectKind.ColorCycle)
         {
-            buf[10] = effect.Color.R;
-            buf[11] = effect.Color.G;
-            buf[12] = effect.Color.B;
+            report[10] = effect.Color.R;
+            report[11] = effect.Color.G;
+            report[12] = effect.Color.B;
         }
 
-        WriteReport(buf);
-        return Task.CompletedTask;
-    }
-
-    public Task SaveToFlashAsync(CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-
-        Span<byte> buf = stackalloc byte[CoreConstants.ReportLength];
-        buf.Clear();
-        buf[1] = CoreConstants.CmdSave;
-        buf[2] = CoreConstants.SaveArg;
-        WriteReport(buf);
-        return Task.CompletedTask;
-    }
-
-    public Task<DeviceInfo> ReadInfoAsync(CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-
-        Span<byte> cmd = stackalloc byte[CoreConstants.ReportLength];
-        Span<byte> resp = stackalloc byte[CoreConstants.ReportLength];
-
-        // Firmware version: 12 00. Raw ReadFile keeps the leading report-id byte
-        // (hidapi stripped it), so every read offset is +1 vs the POC.
-        NativeMethods.HidD_FlushQueue(_handle);
-        cmd.Clear();
-        cmd[1] = CoreConstants.CmdQuery;
-        cmd[2] = CoreConstants.QueryVersion;
-        WriteReport(cmd);
-
-        string version = "unknown";
-        if (ReadReport(resp))
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            version = $"{resp[7]:X2}.{resp[6]:X2}.{resp[5]:X2}";
+            await WriteAsync(report).ConfigureAwait(false);
         }
-
-        // Layout id: 12 12 -> resp[5]*100 + resp[6]  (POC [4]*100 + [5], +1).
-        NativeMethods.HidD_FlushQueue(_handle);
-        cmd.Clear();
-        cmd[1] = CoreConstants.CmdQuery;
-        cmd[2] = CoreConstants.QueryLayout;
-        WriteReport(cmd);
-
-        int layout = -1;
-        if (ReadReport(resp))
+        finally
         {
-            layout = resp[5] * 100 + resp[6];
-        }
-
-        return Task.FromResult(new DeviceInfo(version, layout));
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        _handle.Dispose();
-        return ValueTask.CompletedTask;
-    }
-
-    private void WriteReport(Span<byte> report)
-    {
-        if (!NativeMethods.WriteFile(_handle, ref MemoryMarshal.GetReference(report),
-                (uint)report.Length, out _, 0))
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "WriteFile to keyboard failed.");
+            _gate.Release();
         }
     }
 
-    private bool ReadReport(Span<byte> buffer)
+    // Whole reports, under the gate.
+    private async Task WriteAsync(ReadOnlyMemory<byte> reports)
     {
-        buffer.Clear();
-        if (!NativeMethods.ReadFile(_handle, ref MemoryMarshal.GetReference(buffer),
-                (uint)buffer.Length, out uint read, 0))
+        if (!_timeout.TryReset())
         {
-            return false;
+            _timeout.Dispose();
+            _timeout = new CancellationTokenSource();
         }
-        return read > 0;
+        _timeout.CancelAfter(WindowsConstants.WriteTimeout);
+        try
+        {
+            for (; !reports.IsEmpty; reports = reports[CoreConstants.ReportLength..])
+            {
+                await _stream.WriteAsync(reports[..CoreConstants.ReportLength], _timeout.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException ex)
+        {
+            throw new TimeoutException("The keyboard takes no data.", ex);
+        }
+        _timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stream.DisposeAsync().ConfigureAwait(false);
+        _timeout.Dispose();
     }
 }

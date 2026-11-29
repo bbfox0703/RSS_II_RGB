@@ -87,6 +87,20 @@ public class ScancodeMapTests
         Assert.Equal(new[] { "Logo A0", "RIGHT_FUNCTION 5D", "SPACE 2D", "SPACE 3D" }, silent.Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData(0x56, 0x0C)] // ISO backslash
+    [InlineData(0x2B, 0x6B)] // # beside ISO Enter
+    [InlineData(0x1C, 0x7B)] // ISO Enter
+    public void Iso_MapsItsOwnKeys(uint scan, byte keyId)
+        => Assert.Equal(ScopeIILayout.IsoProfile.IndexForKeyId(keyId), new ScancodeResolver(ScopeIILayout.IsoProfile).ToKeyIndex(scan, false));
+
+    [Fact]
+    public void Ansi_HasNoIsoKeys()
+    {
+        Assert.Equal(-1, ScancodeMap.ToKeyIndex(0x56, false));
+        Assert.Equal(ScopeIILayout.IndexForKeyId(0x7A), ScancodeMap.ToKeyIndex(0x2B, false));
+    }
+
     [Fact]
     public void UnknownScanCodeReturnsMinusOne()
     {

@@ -20,6 +20,7 @@ internal static partial class NativeMethods
     public const uint FILE_SHARE_READ = 0x00000001;
     public const uint FILE_SHARE_WRITE = 0x00000002;
     public const uint OPEN_EXISTING = 3;
+    public const uint FILE_FLAG_OVERLAPPED = 0x40000000;
 
     // ----- HidP_GetCaps NTSTATUS -----
     public const int HIDP_STATUS_SUCCESS = 0x00110000;
@@ -35,75 +36,54 @@ internal static partial class NativeMethods
         public nint Reserved;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct HIDD_ATTRIBUTES
-    {
-        public uint Size;
-        public ushort VendorID;
-        public ushort ProductID;
-        public ushort VersionNumber;
-    }
-
-    // HIDP_CAPS is 64 bytes; we only read the first two USAGE fields. Size=64
+    // HIDP_CAPS is 64 bytes; we read its first fields. Size=64
     // guarantees HidP_GetCaps doesn't write past our buffer.
     [StructLayout(LayoutKind.Sequential, Size = 64)]
     public struct HIDP_CAPS
     {
         public ushort Usage;
         public ushort UsagePage;
+        public ushort InputReportByteLength;
+        public ushort OutputReportByteLength;
     }
 
-    [LibraryImport("hid.dll")]
+    [LibraryImport(WindowsConstants.Hid)]
     public static partial void HidD_GetHidGuid(out Guid hidGuid);
 
-    [LibraryImport("setupapi.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.SetupApi, SetLastError = true)]
     public static partial nint SetupDiGetClassDevsW(in Guid classGuid, nint enumerator, nint hwndParent, uint flags);
 
-    [LibraryImport("setupapi.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.SetupApi, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetupDiEnumDeviceInterfaces(nint deviceInfoSet, nint deviceInfoData,
         in Guid interfaceClassGuid, uint memberIndex, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData);
 
-    [LibraryImport("setupapi.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.SetupApi, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetupDiGetDeviceInterfaceDetailW(nint deviceInfoSet,
         ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData, nint detailData, uint detailSize,
         out uint requiredSize, nint deviceInfoData);
 
-    [LibraryImport("setupapi.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.SetupApi, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetupDiDestroyDeviceInfoList(nint deviceInfoSet);
 
-    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [LibraryImport(WindowsConstants.Kernel32, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode,
         nint securityAttributes, uint creationDisposition, uint flagsAndAttributes, nint templateFile);
 
-    [LibraryImport("hid.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool HidD_GetAttributes(SafeFileHandle device, ref HIDD_ATTRIBUTES attributes);
-
-    [LibraryImport("hid.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [LibraryImport(WindowsConstants.Hid)]
+    [return: MarshalAs(UnmanagedType.U1)] // BOOLEAN, one byte
     public static partial bool HidD_GetPreparsedData(SafeFileHandle device, out nint preparsedData);
 
-    [LibraryImport("hid.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [LibraryImport(WindowsConstants.Hid)]
+    [return: MarshalAs(UnmanagedType.U1)] // BOOLEAN, one byte
     public static partial bool HidD_FreePreparsedData(nint preparsedData);
 
-    [LibraryImport("hid.dll")]
+    [LibraryImport(WindowsConstants.Hid)]
     public static partial int HidP_GetCaps(nint preparsedData, ref HIDP_CAPS capabilities);
 
-    [LibraryImport("hid.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [LibraryImport(WindowsConstants.Hid)]
+    [return: MarshalAs(UnmanagedType.U1)] // BOOLEAN, one byte
     public static partial bool HidD_FlushQueue(SafeFileHandle device);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool WriteFile(SafeFileHandle handle, ref byte buffer, uint numberOfBytesToWrite,
-        out uint numberOfBytesWritten, nint overlapped);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool ReadFile(SafeFileHandle handle, ref byte buffer, uint numberOfBytesToRead,
-        out uint numberOfBytesRead, nint overlapped);
 }

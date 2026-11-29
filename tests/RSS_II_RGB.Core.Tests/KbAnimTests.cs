@@ -82,7 +82,7 @@ public class KbAnimTests
         var anim = new KbAnim(Cols, Rows, new[] { GradientFrame(100, 7) });
         var layer = new GifLayer("gif", anim, KeyMask.All);
 
-        var target = new Rgb[CoreConstants.LedCount];
+        var target = new Rgb[ScopeIILayout.Profile.LedCount];
         var ctx = new EffectContext(TimeSpan.Zero, TimeSpan.FromMilliseconds(16), ReadOnlySpan<KeyHit>.Empty);
         layer.Render(target, ctx);
 
@@ -101,11 +101,11 @@ public class KbAnimTests
         var layer = new GifLayer("gif", anim, KeyMask.All);
         int gi = ScopeIILayout.IndexForKeyId(0x33); // 'G'
 
-        var t0 = new Rgb[CoreConstants.LedCount];
+        var t0 = new Rgb[ScopeIILayout.Profile.LedCount];
         layer.Render(t0, new EffectContext(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(16), ReadOnlySpan<KeyHit>.Empty));
         Assert.Equal(11, t0[gi].B); // frame 0
 
-        var t1 = new Rgb[CoreConstants.LedCount];
+        var t1 = new Rgb[ScopeIILayout.Profile.LedCount];
         layer.Render(t1, new EffectContext(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(16), ReadOnlySpan<KeyHit>.Empty));
         Assert.Equal(22, t1[gi].B); // frame 1
     }

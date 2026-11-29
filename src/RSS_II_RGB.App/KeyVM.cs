@@ -5,7 +5,7 @@ namespace RSS_II_RGB.App;
 /// <summary>One selectable key in the visual keyboard, positioned by its grid cell.</summary>
 internal sealed partial class KeyVM : ObservableObject
 {
-    public int Index { get; }
+    public byte KeyId { get; }
     public string Name { get; }
     public string ShortLabel { get; }
     public double X { get; }
@@ -14,9 +14,9 @@ internal sealed partial class KeyVM : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 
-    public KeyVM(int index, string name, double x, double y)
+    public KeyVM(byte keyId, string name, double x, double y)
     {
-        Index = index;
+        KeyId = keyId;
         Name = name;
         ShortLabel = MakeLabel(name);
         X = x;

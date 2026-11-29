@@ -13,24 +13,20 @@ internal static class WindowsConstants
     public const string Kernel32 = "kernel32.dll";
 
     // ----- Target devices -----
-    // Scope II RX is hardware-verified. Scope II (NX switches) shares the exact
-    // same 107-LED ANSI layout and Direct protocol (vendor/openrgb routes both
-    // through one code path), so it is supported but untested on hardware.
+    // Scope II RX is hardware-verified. Scope II (NX switches) shares the layouts and the Direct protocol
+    // (vendor/openrgb routes both through one code path), so it is supported but untested on hardware.
     public const ushort AsusVendorId = 0x0B05;
-    public const ushort ScopeIIRxProductId = 0x1AB5;
-    public const ushort ScopeIIProductId = 0x1AB3;
+    public static ReadOnlySpan<ushort> ProductIds => [0x1AB5 /* Scope II RX */, 0x1AB3 /* Scope II */];
     public const ushort ControlUsagePage = 0xFF00;
     public const ushort ControlUsage = 0x0001;
 
-    // Tokens that appear in the HID device interface path, e.g.
-    // \\?\hid#vid_0b05&pid_1ab5&mi_01&col02#... — used as a cheap pre-filter.
-    public const string VendorIdToken = "vid_0b05";
-
-    // PID path token for every supported keyboard (matched case-insensitively).
-    public static readonly string[] ProductIdTokens = { "pid_1ab5", "pid_1ab3" };
-
-    // The vendor control collection appears as interface 1 in the device path.
+    // The vendor control collection appears as interface 1 in the device path, e.g.
+    // \\?\hid#vid_0b05&pid_1ab5&mi_01&col02#...
     public const string ControlInterfaceToken = "mi_01";
+
+    // A device that does not answer or take data in this time is given up.
+    public static readonly TimeSpan QueryTimeout = TimeSpan.FromMilliseconds(300);
+    public static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(1);
 
     // CreateProcess errors that mean there is no such program.
     public const int ERROR_FILE_NOT_FOUND = 2;

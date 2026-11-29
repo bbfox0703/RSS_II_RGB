@@ -70,6 +70,8 @@ public sealed class ScancodeResolver
         new(0x1A, false, 0x62), // [ LEFT_BRACKET
         new(0x1B, false, 0x6A), // ] RIGHT_BRACKET
         new(0x2B, false, 0x7A), // \ ANSI_BACK_SLASH
+        new(0x2B, false, 0x6B), // # POUND, the key of that code on ISO
+        new(0x56, false, 0x0C), // \ ISO_BACK_SLASH
 
         // Home row
         new(0x3A, false, 0x03), // Caps Lock
@@ -171,9 +173,11 @@ public sealed class ScancodeResolver
         Array.Fill(table, -1);
         foreach (Entry e in _entries)
         {
-            if (e.Extended == extended)
+            // A code can stand for another key on another form; the profile has one of them.
+            int index = profile.IndexForKeyId(e.KeyId);
+            if (e.Extended == extended && index >= 0)
             {
-                table[e.Scan] = profile.IndexForKeyId(e.KeyId);
+                table[e.Scan] = index;
             }
         }
         return table;

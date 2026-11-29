@@ -6,8 +6,7 @@ namespace RSS_II_RGB.Core;
 /// </summary>
 public static class CoreConstants
 {
-    // ----- Frame geometry (Strix Scope II, ANSI) -----
-    public const int LedCount = 107;
+    // ----- Grid of the keyboard family -----
     public const int MatrixRows = 6;
     public const int MatrixCols = 24;
 
@@ -18,7 +17,6 @@ public static class CoreConstants
     // Ported from vendor/openrgb AsusAuraTUFKeyboardController.cpp (UpdateLeds).
     public const int ReportLength = 65;     // 1 report-id byte + 64 payload
     public const int LedsPerPacket = 15;    // 5-byte header, then 4 bytes/LED
-    public const int PacketsPerFrame = 8;   // ceil(107 / 15)
     public const byte DirectHeaderHi = 0xC0;
     public const byte DirectHeaderLo = 0x81;
 
@@ -30,8 +28,6 @@ public static class CoreConstants
     public const byte EffectArg = 0x2C;
     public const byte EffectColorModeSpecific = 0x10; // breathing with a fixed colour
     public const byte EffectPerLedFlag = 0x02;
-    public const byte CmdSave = 0x50;    // 50 55 -> persist current mode to flash
-    public const byte SaveArg = 0x55;
 
     // ----- Audio analysis (shared by SensorsHost AudioProvider and the audio layers) -----
     public const int AudioBandCount = 24;    // logarithmic FFT bands (one per keyboard column)

@@ -15,8 +15,14 @@ public sealed class KeyboardProfile
     private readonly LedKey[] _keys;
     private readonly int[] _indexByKeyId; // keyId (0..255) -> render index, or -1
 
+    /// <summary>Throws when the table is not consistent.</summary>
     public KeyboardProfile(string name, int rows, int cols, LedKey[] keys)
     {
+        if (keys.Length is 0 or > CoreConstants.MaxLedCount)
+        {
+            throw new ArgumentException($"{name}: {keys.Length} keys.", nameof(keys));
+        }
+
         Name = name;
         Rows = rows;
         Cols = cols;
@@ -27,7 +33,13 @@ public sealed class KeyboardProfile
         Array.Fill(_indexByKeyId, -1);
         for (int i = 0; i < keys.Length; i++)
         {
-            _indexByKeyId[keys[i].KeyId] = i;
+            LedKey key = keys[i];
+            if (key.Index != i || _indexByKeyId[key.KeyId] >= 0
+                || (uint)key.Row >= (uint)rows || (uint)key.Col >= (uint)cols)
+            {
+                throw new ArgumentException($"{name}: key {i} ({key}) has a wrong index, a double id or a place off the grid.", nameof(keys));
+            }
+            _indexByKeyId[key.KeyId] = i;
         }
     }
 

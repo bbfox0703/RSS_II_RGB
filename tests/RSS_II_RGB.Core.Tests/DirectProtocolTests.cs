@@ -9,7 +9,7 @@ public class DirectProtocolTests
 {
     private static Rgb[] MakePixels(Func<int, Rgb> f)
     {
-        var px = new Rgb[CoreConstants.LedCount];
+        var px = new Rgb[ScopeIILayout.Profile.LedCount];
         for (int i = 0; i < px.Length; i++)
         {
             px[i] = f(i);
@@ -20,10 +20,10 @@ public class DirectProtocolTests
     [Fact]
     public void BuildFrame_HasEightPacketsWithCorrectHeaders()
     {
-        var dest = new byte[DirectProtocol.FrameBufferSize];
-        DirectProtocol.BuildFrame(MakePixels(_ => Rgb.Black), dest);
+        var dest = new byte[ScopeIILayout.Profile.FrameBufferSize];
+        DirectProtocol.BuildFrame(ScopeIILayout.Profile, MakePixels(_ => Rgb.Black), dest);
 
-        for (int p = 0; p < CoreConstants.PacketsPerFrame; p++)
+        for (int p = 0; p < ScopeIILayout.Profile.PacketsPerFrame; p++)
         {
             int b = p * CoreConstants.ReportLength;
             Assert.Equal(0x00, dest[b + 0]);          // HID report id
@@ -40,10 +40,10 @@ public class DirectProtocolTests
     {
         // Unique colour per LED to catch any mis-ordering.
         var pixels = MakePixels(i => new Rgb((byte)i, (byte)(i + 1), (byte)(i + 2)));
-        var dest = new byte[DirectProtocol.FrameBufferSize];
-        DirectProtocol.BuildFrame(pixels, dest);
+        var dest = new byte[ScopeIILayout.Profile.FrameBufferSize];
+        DirectProtocol.BuildFrame(ScopeIILayout.Profile, pixels, dest);
 
-        for (int i = 0; i < CoreConstants.LedCount; i++)
+        for (int i = 0; i < ScopeIILayout.Profile.LedCount; i++)
         {
             int p = i / CoreConstants.LedsPerPacket;
             int j = i % CoreConstants.LedsPerPacket;
@@ -59,8 +59,8 @@ public class DirectProtocolTests
     [Fact]
     public void BuildFrame_LastPacketTailIsZeroPadded()
     {
-        var dest = new byte[DirectProtocol.FrameBufferSize];
-        DirectProtocol.BuildFrame(MakePixels(_ => Rgb.White), dest);
+        var dest = new byte[ScopeIILayout.Profile.FrameBufferSize];
+        DirectProtocol.BuildFrame(ScopeIILayout.Profile, MakePixels(_ => Rgb.White), dest);
 
         // Packet 7 carries 2 LEDs: data ends at offset 5 + 2*4 = 13, rest is padding.
         int b = 7 * CoreConstants.ReportLength;
@@ -73,14 +73,14 @@ public class DirectProtocolTests
     [Fact]
     public void BuildFrame_RejectsWrongPixelCount()
     {
-        var dest = new byte[DirectProtocol.FrameBufferSize];
-        Assert.Throws<ArgumentException>(() => DirectProtocol.BuildFrame(new Rgb[10], dest));
+        var dest = new byte[ScopeIILayout.Profile.FrameBufferSize];
+        Assert.Throws<ArgumentException>(() => DirectProtocol.BuildFrame(ScopeIILayout.Profile, new Rgb[10], dest));
     }
 
     [Fact]
     public void BuildFrame_RejectsTooSmallDestination()
     {
         Assert.Throws<ArgumentException>(() =>
-            DirectProtocol.BuildFrame(MakePixels(_ => Rgb.Black), new byte[10]));
+            DirectProtocol.BuildFrame(ScopeIILayout.Profile, MakePixels(_ => Rgb.Black), new byte[10]));
     }
 }

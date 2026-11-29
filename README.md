@@ -123,6 +123,7 @@ only that base layer, so everything above it stays at full intensity.
   keys.)
 - The render loop streams ~32 FPS; timer granularity caps it below the device's
   ~42 FPS ceiling. Smooth in practice.
+- ISO keyboards get an ISO layout (chosen by what the keyboard reports); untested on hardware.
 - Reactive keypress effects (fade/ripple) are global, not per‑zone.
 - Reactive effects ignore input that a program synthesises (a password manager that types,
   an on‑screen keyboard, a key remapper).

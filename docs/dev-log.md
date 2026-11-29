@@ -12,6 +12,27 @@ says why, what changed, what was verified and what was not. A code comment cites
 
 -----
 
+## 2026-11-29 (unreleased) — Keyboard device and layouts, audit group G8 [G8-DEVICE-2026-11-29]
+
+- **I/O (A-01, A-12, A-18):** overlapped, with a limit of 300 ms for a query and 1 s for a frame. A keyboard that does not
+  answer is opened without its info; one that takes no data throws, which the engine treats as lost.
+- **Queries (A-09, A-15):** reports that do not repeat the command and the query are passed over. The flash write, which
+  nothing called, is gone. A command and a frame do not mix.
+- **ISO (A-04, A-14):** the factory reads the layout id and picks the profile. The ISO table is generated from the vendor
+  data; the same script gives the ANSI table back line for line. The vendor's rule is used: the audit's own proposal, a
+  warning unless the language is 17, would have fired on this keyboard, which reports 116. Tables are checked when made.
+- **Zones (X-05):** stored by key id. The older form by LED index is read and converted.
+- **Exit (X-03):** the keyboard is left on the firmware's colour cycle, as the maintainer chose; nothing is written to its
+  flash.
+- **Interop and constants (A-08, A-13, A-16):** `BOOLEAN` returns, one source for library names and ids, and the Scope II
+  numbers out of the family's constants.
+- **Verified:** 29 tests added, 262 of 262 pass; a pipe stands in for a keyboard that is silent, takes no data or goes
+  away. Real keyboard: the write speed is the same (62.4 frames a second, 16.0 ms each, before and after), the app runs
+  at about 32 FPS, the replies repeat the command, and the in-use case still works. Settings byte-identical.
+- **Not verified:** an ISO keyboard, and a firmware that really hangs. The colour cycle was confirmed by the maintainer.
+
+-----
+
 ## 2026-11-29 (unreleased) — Keyboard hook and scan codes, audit group G7 [G7-HOOK-2026-11-29]
 
 - **Scan codes (A-02):** Num Lock is the extended 0x45 and Pause the other one. Pause lit Num Lock, and Num Lock nothing.

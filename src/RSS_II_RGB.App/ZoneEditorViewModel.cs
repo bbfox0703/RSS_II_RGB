@@ -85,7 +85,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject
 
         foreach (LedKey key in _controller.Profile.Keys)
         {
-            Keys.Add(new KeyVM(key.Index, key.Name, key.Col * CellStride, key.Row * CellStride));
+            Keys.Add(new KeyVM(key.KeyId, key.Name, key.Col * CellStride, key.Row * CellStride));
         }
 
         // Reflect any restored zones.
@@ -99,12 +99,12 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject
     [RelayCommand]
     private void AssignZone()
     {
-        var selected = new List<int>();
+        var selected = new List<byte>();
         foreach (KeyVM k in Keys)
         {
             if (k.IsSelected)
             {
-                selected.Add(k.Index);
+                selected.Add(k.KeyId);
             }
         }
         if (selected.Count == 0 || _zones.Count >= AppConstants.MaxZones)
@@ -146,7 +146,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject
         string label = zone.Effect == EffectChoice.Audio
             ? $"{L.EffectName(EffectChoice.Audio)} · {L.AudioModeName(zone.AudioMode)}"
             : L.EffectName(zone.Effect);
-        ZoneRows.Add(new ZoneRowVM(L.ZoneSummary(label, zone.KeyIndices.Count), RemoveRow));
+        ZoneRows.Add(new ZoneRowVM(L.ZoneSummary(label, zone.KeyIds.Count), RemoveRow));
     }
 
     private void RemoveRow(ZoneRowVM row)

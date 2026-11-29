@@ -72,8 +72,9 @@ Three threads:
 
 - **UI** (Avalonia) — selection/status only; never touches the device.
 - **Engine** (`RenderEngine.RunAsync`, one long‑running task) — drains queued key
-  events, composites, and writes the frame. The synchronous Win32 device write is
-  the natural throttle; a `Task.Delay` tops up to the target period.
+  events, composites, and writes the frame. The device write is the natural throttle;
+  a `Task.Delay` tops up to the target period. The write is overlapped and has a time
+  limit, so a keyboard that takes no data counts as lost.
 - **Hook** (`Win32KeyboardHook`) — a dedicated thread with a `GetMessage` pump
   (required for `WH_KEYBOARD_LL`). Key events are handed to the engine through a
   lock‑free `ConcurrentQueue`. It runs while the Reactive overlay is on, renews a hook
@@ -98,8 +99,8 @@ spam.
 
 `Core` defines interfaces and contains **no** OS‑specific code:
 
-- `IKeyboardDevice` / `IKeyboardDeviceFactory` — open, write a frame, apply a
-  firmware effect, read firmware info.
+- `IKeyboardDevice` / `IKeyboardDeviceFactory` — open (which reads the firmware and
+  layout id and picks the profile), write a frame, apply a firmware effect.
 - `IKeyboardHook` — global key events.
 - `ILogSink` — logging.
 - `ISensorFeed` — the IPC sensor stream contract.

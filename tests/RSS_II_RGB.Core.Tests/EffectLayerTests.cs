@@ -16,7 +16,7 @@ public class EffectLayerTests
     [Fact]
     public void Solid_FillsColour()
     {
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
         Render(new SolidLayer("s", new Rgb(7, 8, 9), KeyMask.All), t, 0);
         Assert.All(t, px => Assert.Equal(new Rgb(7, 8, 9), px));
     }
@@ -25,7 +25,7 @@ public class EffectLayerTests
     public void Breathing_FullAtQuarterPeriod_BlackAtThreeQuarter()
     {
         var layer = new BreathingLayer("b", new Rgb(200, 100, 0), KeyMask.All, periodSeconds: 2.0);
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
 
         Render(layer, t, 0.5);  // phase pi/2 -> sin 1 -> full
         Assert.Equal(new Rgb(200, 100, 0), t[0]);
@@ -37,7 +37,7 @@ public class EffectLayerTests
     [Fact]
     public void Rainbow_IsRedAtIndexZeroTimeZero()
     {
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
         Render(new RainbowLayer("r", KeyMask.All), t, 0);
         Assert.Equal(new Rgb(255, 0, 0), t[0]);
     }
@@ -45,7 +45,7 @@ public class EffectLayerTests
     [Fact]
     public void Wave_IsRedInLeftmostColumnAtTimeZero()
     {
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
         Render(new WaveLayer("w", KeyMask.All), t, 0);
         // Index 0 (Escape) is column 0 -> hue 0 -> red.
         Assert.Equal(new Rgb(255, 0, 0), t[0]);
@@ -55,7 +55,7 @@ public class EffectLayerTests
     public void KeypressFade_LightsOnHitThenFadesToBlack()
     {
         var layer = new KeypressFadeLayer("k", Rgb.White, fadeSeconds: 1.0);
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
 
         Array.Clear(t);
         Render(layer, t, 0.0, new KeyHit(5, TimeSpan.Zero));
@@ -74,7 +74,7 @@ public class EffectLayerTests
     public void Ripple_LightsCentreAtStart()
     {
         var layer = new RippleLayer("rp", Rgb.White, speedGridPerSec: 10, width: 1.0, fadeSeconds: 1.0);
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
         int gi = ScopeIILayout.IndexForKeyId(0x33); // 'G', mid-keyboard
 
         Render(layer, t, 0.0001, new KeyHit(gi, TimeSpan.Zero));
@@ -87,7 +87,7 @@ public class EffectLayerTests
     private static void RunOverTime(IEffectLayer layer, double step, int ticks,
                                     Action<Rgb[], double> onFrame)
     {
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
         var delta = TimeSpan.FromSeconds(step);
         for (int i = 1; i <= ticks; i++)
         {
@@ -165,7 +165,7 @@ public class EffectLayerTests
     public void Ripple_RingMovesOutwardOverTime()
     {
         var layer = new RippleLayer("rp", Rgb.White, speedGridPerSec: 4, width: 1.0, fadeSeconds: 2.0);
-        var t = new Rgb[CoreConstants.LedCount];
+        var t = new Rgb[ScopeIILayout.Profile.LedCount];
         int gi = ScopeIILayout.IndexForKeyId(0x33); // 'G' at (3,6)
         int fi = ScopeIILayout.IndexForKeyId(0x32); // 'T' at (2,6) — one row above
 

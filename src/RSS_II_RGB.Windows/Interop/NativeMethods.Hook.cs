@@ -37,37 +37,37 @@ internal static partial class NativeMethods
         public uint dwTime; // the low half of the tick count
     }
 
-    [LibraryImport("user32.dll")]
+    [LibraryImport(WindowsConstants.User32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetLastInputInfo(ref LASTINPUTINFO info);
 
-    [LibraryImport("user32.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.User32, SetLastError = true)]
     public static partial nuint SetTimer(nint hWnd, nuint id, uint elapseMs, nint timerProc);
 
-    [LibraryImport("user32.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.User32, SetLastError = true)]
     public static partial nint SetWindowsHookExW(int idHook, nint lpfn, nint hmod, uint dwThreadId);
 
-    [LibraryImport("user32.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.User32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool UnhookWindowsHookEx(nint hhk);
 
-    [LibraryImport("user32.dll")]
+    [LibraryImport(WindowsConstants.User32)]
     public static partial nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
 
-    [LibraryImport("user32.dll")]
+    [LibraryImport(WindowsConstants.User32)]
     public static partial int GetMessageW(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
-    [LibraryImport("user32.dll")]
+    [LibraryImport(WindowsConstants.User32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool PeekMessageW(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
 
-    [LibraryImport("user32.dll", SetLastError = true)]
+    [LibraryImport(WindowsConstants.User32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool PostThreadMessageW(uint idThread, uint msg, nint wParam, nint lParam);
 
-    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [LibraryImport(WindowsConstants.Kernel32, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial nint GetModuleHandleW(string? lpModuleName);
 
-    [LibraryImport("kernel32.dll")]
+    [LibraryImport(WindowsConstants.Kernel32)]
     public static partial uint GetCurrentThreadId();
 }

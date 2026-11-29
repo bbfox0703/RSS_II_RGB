@@ -295,7 +295,6 @@ public class RenderRobustnessTests
     private sealed class CallbackDevice : IKeyboardDevice
     {
         public Action<LedFrame>? OnFrame { get; set; }
-        public bool IsOpen => true;
         public KeyboardProfile Profile => ScopeIILayout.Profile;
 
         public Task WriteFrameAsync(LedFrame frame, CancellationToken ct = default)
@@ -306,9 +305,7 @@ public class RenderRobustnessTests
 
         public Task ApplyHardwareEffectAsync(HardwareEffect effect, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task SaveToFlashAsync(CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task<DeviceInfo> ReadInfoAsync(CancellationToken ct = default) => Task.FromResult(new DeviceInfo("", -1));
+        public DeviceInfo Info => new("", -1);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

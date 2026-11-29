@@ -47,7 +47,6 @@ public class RenderEngineTests
     {
         public TaskCompletionSource FirstFrame { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Disposed { get; private set; }
-        public bool IsOpen => !Disposed;
         public KeyboardProfile Profile => ScopeIILayout.Profile;
 
         public Task WriteFrameAsync(LedFrame frame, CancellationToken ct = default)
@@ -58,9 +57,7 @@ public class RenderEngineTests
 
         public Task ApplyHardwareEffectAsync(HardwareEffect effect, CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task SaveToFlashAsync(CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task<DeviceInfo> ReadInfoAsync(CancellationToken ct = default) => Task.FromResult(new DeviceInfo("", -1));
+        public DeviceInfo Info => new("", -1);
 
         public ValueTask DisposeAsync()
         {

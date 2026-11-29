@@ -6,7 +6,7 @@ namespace RSS_II_RGB.Core.Device;
 /// <summary>Firmware identity read back from the keyboard.</summary>
 public readonly record struct DeviceInfo(string FirmwareVersion, int LayoutId);
 
-/// <summary>A firmware (hardware) lighting mode — persists after the app closes.</summary>
+/// <summary>A firmware (hardware) lighting mode — runs on after the app closes.</summary>
 public enum HardwareEffectKind : byte
 {
     Static = 0x00,
@@ -23,22 +23,19 @@ public readonly record struct HardwareEffect(HardwareEffectKind Kind, Rgb Color,
 /// </summary>
 public interface IKeyboardDevice : IAsyncDisposable
 {
-    bool IsOpen { get; }
-
     /// <summary>The connected keyboard's layout profile (geometry + key map).</summary>
     KeyboardProfile Profile { get; }
 
-    /// <summary>Stream one software-rendered frame (the 8 Direct packets).</summary>
+    /// <summary>What the keyboard reported when it was opened.</summary>
+    DeviceInfo Info { get; }
+
+    /// <summary>
+    /// Stream one software-rendered frame. Throws when the device is gone or takes no data in time.
+    /// </summary>
     Task WriteFrameAsync(LedFrame frame, CancellationToken ct = default);
 
-    /// <summary>Switch the keyboard to a self-running firmware effect.</summary>
+    /// <summary>Switch the keyboard to a self-running firmware effect; not written to its flash.</summary>
     Task ApplyHardwareEffectAsync(HardwareEffect effect, CancellationToken ct = default);
-
-    /// <summary>Persist the current mode to flash so it survives power loss / app exit.</summary>
-    Task SaveToFlashAsync(CancellationToken ct = default);
-
-    /// <summary>Read firmware version and layout id.</summary>
-    Task<DeviceInfo> ReadInfoAsync(CancellationToken ct = default);
 }
 
 /// <summary>Finds and opens the target keyboard.</summary>

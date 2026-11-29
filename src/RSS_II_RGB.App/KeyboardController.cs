@@ -21,6 +21,8 @@ namespace RSS_II_RGB.App;
 internal sealed class KeyboardController : IAsyncDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    // Left running when the app ends, so the keys do not stay at the last frame.
+    private static readonly HardwareEffect ExitEffect = new(HardwareEffectKind.ColorCycle, Rgb.Black);
     private static readonly TimeSpan MaxRetryInterval = TimeSpan.FromSeconds(30);
 
     // A connection that lasted this long was a working one, so its loss is an unplug and not a failed connect.
@@ -112,7 +114,7 @@ internal sealed class KeyboardController : IAsyncDisposable
                 failure = ex;
             }
 
-            await TeardownConnectionAsync().ConfigureAwait(false);
+            await TeardownConnectionAsync(leaving: ct.IsCancellationRequested).ConfigureAwait(false);
             _connected = false;
             if (failure is not null)
             {
@@ -169,9 +171,8 @@ internal sealed class KeyboardController : IAsyncDisposable
                 _device = device;
                 _profile = device.Profile;
 
-                DeviceInfo info = await device.ReadInfoAsync(ct).ConfigureAwait(false);
-                Firmware = info.FirmwareVersion;
-                LayoutId = info.LayoutId;
+                Firmware = device.Info.FirmwareVersion;
+                LayoutId = device.Info.LayoutId;
 
                 // Linked, and made before the engine, so a stop at any point of the connect reaches the engine.
                 _engineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -188,7 +189,7 @@ internal sealed class KeyboardController : IAsyncDisposable
 
                 _connected = true;
                 connectedAt = Environment.TickCount64;
-                _log.Log(LogLevel.Info, $"Connected. Firmware {Firmware}, layout {LayoutId}.");
+                _log.Log(LogLevel.Info, $"Connected. Firmware {Firmware}, layout {LayoutId} ({_profile.Name}).");
                 StateChanged?.Invoke();
 
                 // The engine task completes when the device is lost (write failed) or
@@ -203,7 +204,7 @@ internal sealed class KeyboardController : IAsyncDisposable
                 _failures.Report(LogLevel.Error, "Keyboard connection failed.", ex);
             }
 
-            await TeardownConnectionAsync().ConfigureAwait(false);
+            await TeardownConnectionAsync(leaving: ct.IsCancellationRequested).ConfigureAwait(false);
 
             if (ct.IsCancellationRequested)
             {
@@ -230,7 +231,7 @@ internal sealed class KeyboardController : IAsyncDisposable
     }
 
     // Stop and release the current engine/hook/device (safe to call repeatedly; lifecycle task only).
-    private async Task TeardownConnectionAsync()
+    private async Task TeardownConnectionAsync(bool leaving)
     {
         _engineCts?.Cancel();
         if (_engineTask is not null)
@@ -246,6 +247,11 @@ internal sealed class KeyboardController : IAsyncDisposable
 
         if (_device is not null)
         {
+            if (leaving)
+            {
+                try { await _device.ApplyHardwareEffectAsync(ExitEffect).ConfigureAwait(false); }
+                catch (Exception ex) { _log.Log(LogLevel.Warning, "Could not leave a firmware effect on the keyboard.", ex); }
+            }
             try { await _device.DisposeAsync().ConfigureAwait(false); } catch { /* stopping */ }
             _device = null;
         }
@@ -430,11 +436,12 @@ internal sealed class KeyboardController : IAsyncDisposable
         int zAudio = ZZoneAudio;
         foreach (Zone zone in _zones)
         {
-            if (zone.KeyIndices.Count == 0)
+            int[] indices = zone.KeyIds.Select(id => _profile.IndexForKeyId(id)).Where(i => i >= 0).ToArray();
+            if (indices.Length == 0)
             {
                 continue;
             }
-            KeyMask mask = KeyMask.FromIndices(zone.KeyIndices is int[] arr ? arr : zone.KeyIndices.ToArray());
+            KeyMask mask = KeyMask.FromIndices(indices);
             bool isAudioZone = zone.Effect == EffectChoice.Audio;
             int baseZ = isAudioZone ? zAudio : zOther;
             AddEffectLayers(layers, $"zone-{baseZ}", zone.Effect, zone.Color, mask, baseZ, zone.AudioMode);

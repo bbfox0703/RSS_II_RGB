@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-using RSS_II_RGB.Core;
+using RSS_II_RGB.Core.Layout;
 
 namespace RSS_II_RGB.App;
 
@@ -79,19 +79,21 @@ internal sealed class AppSettings
             {
                 continue;
             }
-            int[] keys = (zone.KeyIndices ?? Array.Empty<int>())
-                .Where(static i => i is >= 0 and < CoreConstants.MaxLedCount).Distinct().ToArray();
+            int[] given = zone.KeyIds ?? zone.KeyIndices ?? Array.Empty<int>();
+            int[] keys = (zone.KeyIds is null ? given.Select(AnsiKeyId) : given)
+                .Where(static id => id is >= 0 and <= byte.MaxValue).Distinct().ToArray();
+            zone.KeyIndices = null;
             if (keys.Length == 0)
             {
                 continue;
             }
-            changed |= keys.Length != zone.KeyIndices!.Length;
+            changed |= keys.Length != given.Length;
             if (zone.Effect == EffectChoice.CpuTemp) // nothing measures it
             {
                 zone.Effect = EffectChoice.Rainbow;
                 changed = true;
             }
-            zone.KeyIndices = keys;
+            zone.KeyIds = keys;
             zone.ColorHex = Fix(zone.ColorHex, IsColor(zone.ColorHex), "FFFFFF", ref changed);
             zones.Add(zone);
         }
@@ -99,6 +101,9 @@ internal sealed class AppSettings
         Zones = zones;
         return changed;
     }
+
+    private static int AnsiKeyId(int index)
+        => (uint)index < (uint)ScopeIILayout.Profile.LedCount ? ScopeIILayout.ByIndex(index).KeyId : -1;
 
     private static T Fix<T>(T value, bool valid, T fallback, ref bool changed)
     {
@@ -134,7 +139,12 @@ internal sealed class AppSettings
 /// <summary>Serializable form of a <see cref="Zone"/>.</summary>
 internal sealed class ZoneSetting
 {
-    public int[] KeyIndices { get; set; } = Array.Empty<int>();
+    /// <summary>Device key ids.</summary>
+    public int[]? KeyIds { get; set; }
+
+    /// <summary>The older form, by LED index of the ANSI profile: read, never written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? KeyIndices { get; set; }
 
     [JsonConverter(typeof(ZoneEffectConverter))]
     public EffectChoice Effect { get; set; } = EffectChoice.Solid;

@@ -142,18 +142,18 @@
 
 | ID | 嚴重度 | 摘要 | 查證 | 狀態 | Commit | 備註 |
 | --- | --- | --- | --- | --- | --- | --- |
-| A-01 | Medium | HID I/O 是同步、非 overlapped、沒有逾時 | Code+HW | Open |  |  |
-| A-04 | Medium | 讀到的 layout id 完全沒用 | Code+HW | Open |  |  |
-| A-08 | Low | `HidD_*` 回傳的是 1‑byte `BOOLEAN`，卻以 4‑byte `UnmanagedType.Bool` marshal | Code | Open |  |  |
-| A-09 | Low | `ReadInfoAsync` 不驗證回應是不是對應的命令，也不檢查讀到的長度 | Code+HW | Open |  |  |
-| A-12 | Low | 規則 3 | Partial | Open |  |  |
-| A-13 | Low | 規則 7 | Partial | Open |  |  |
-| A-14 | Nit | `KeyboardProfile` 建構子沒有驗證（重複 KeyId、`Index` 與位置不符、Row/Col 越界、空表） | Code | Open |  |  |
-| A-15 | Nit | 沒有被使用的 API | Partial | Open |  |  |
-| A-16 | Nit | Scope II 專屬常數（`LedCount`、`PacketsPerFrame`）和 profile 推導值並存，兩個來源可能漂移 | Code | Open |  |  |
-| A-18 | Nit | 與 vendor 的時序不同 | Code+HW | Open |  |  |
-| X-03 | Low | 結束程式後鍵盤停在最後一幀：沒有送全黑或切回韌體效果 | Code+HW | Open |  | E-02 報告提到的設計缺口，未納入 G1 |
-| X-05 | Nit | zone 以 LED index 持久化，profile 的鍵表順序一變就對錯鍵；應改存 KeyId | Code | Open |  | 由 E-26 拆出，與 A-04 一起做 |
+| A-01 | Medium | HID I/O 是同步、非 overlapped、沒有逾時 | Code+HW | Fixed |  | [G8-DEVICE-2026-11-29] 真鍵盤 FPS 不變；不回應的裝置以 pipe 模擬 |
+| A-04 | Medium | 讀到的 layout id 完全沒用 | Code+HW | Fixed |  | [G8-DEVICE-2026-11-29] 採完整修法與 vendor 規則；報告的「≠17 就警告」會誤報 layout 116；ISO 未在實機驗證 |
+| A-08 | Low | `HidD_*` 回傳的是 1‑byte `BOOLEAN`，卻以 4‑byte `UnmanagedType.Bool` marshal | Code | Fixed |  | [G8-DEVICE-2026-11-29] |
+| A-09 | Low | `ReadInfoAsync` 不驗證回應是不是對應的命令，也不檢查讀到的長度 | Code+HW | Fixed |  | [G8-DEVICE-2026-11-29] 回應會回顯命令（實機確認） |
+| A-12 | Low | 規則 3 | Code | Fixed |  | [G8-DEVICE-2026-11-29] |
+| A-13 | Low | 規則 7 | Code | Fixed |  | [G8-DEVICE-2026-11-29] `HidD_GetAttributes` 改為移除 |
+| A-14 | Nit | `KeyboardProfile` 建構子沒有驗證（重複 KeyId、`Index` 與位置不符、Row/Col 越界、空表） | Code | Fixed |  | [G8-DEVICE-2026-11-29] |
+| A-15 | Nit | 沒有被使用的 API | Code | Fixed |  | [G8-DEVICE-2026-11-29] 移除 flash 寫入；韌體效果已接上（X-03） |
+| A-16 | Nit | Scope II 專屬常數（`LedCount`、`PacketsPerFrame`）和 profile 推導值並存，兩個來源可能漂移 | Code | Fixed |  | [G8-DEVICE-2026-11-29] |
+| A-18 | Nit | 與 vendor 的時序不同 | Code+HW | Fixed |  | [G8-DEVICE-2026-11-29] 差異記在 `Win32KeyboardDevice` 註解 |
+| X-03 | Low | 結束程式後鍵盤停在最後一幀：沒有送全黑或切回韌體效果 | Code+HW | Fixed |  | [G8-DEVICE-2026-11-29] 維護者選擇切回韌體效果（色彩循環，不寫 flash）；使用者目視確認（2026-11-29） |
+| X-05 | Nit | zone 以 LED index 持久化，profile 的鍵表順序一變就對錯鍵；應改存 KeyId | Code | Fixed |  | [G8-DEVICE-2026-11-29] 舊的 `KeyIndices` 會讀入並轉換 |
 
 ## G9 — GIF 匯入與 .kbanim
 

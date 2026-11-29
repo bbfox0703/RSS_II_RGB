@@ -47,17 +47,17 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(3, s.PercentThresholds.Select(v => (decimal)v).Count());
         Assert.Equal(3, s.TempThresholds.Select(v => (decimal)v).Count());
         Assert.InRange(s.BrightnessPercent, 0, 100);
-        Assert.All(s.Zones.Select(ZoneMapping.ToZone), z => Assert.NotEmpty(z.KeyIndices));
+        Assert.All(s.Zones.Select(ZoneMapping.ToZone), z => Assert.NotEmpty(z.KeyIds));
     }
 
     [Fact]
     public void Normalize_KeepsTheUsableKeysOfAZone_AndBoundsTheZones()
     {
-        AppSettings s = Parse("""{"Zones": [{"KeyIndices": [5, -1, 5, 2147483647, 255, 256]}]}""");
+        AppSettings s = Parse("""{"Zones": [{"KeyIds": [5, -1, 5, 2147483647, 255, 256]}]}""");
         s.Normalize();
-        Assert.Equal(new[] { 5, CoreConstants.MaxLedCount - 1 }, Assert.Single(s.Zones).KeyIndices);
+        Assert.Equal(new[] { 5, 255 }, Assert.Single(s.Zones).KeyIds);
 
-        s.Zones = Enumerable.Range(0, AppConstants.MaxZones + 5).Select(_ => new ZoneSetting { KeyIndices = new[] { 1 } }).ToList();
+        s.Zones = Enumerable.Range(0, AppConstants.MaxZones + 5).Select(_ => new ZoneSetting { KeyIds = new[] { 1 } }).ToList();
         Assert.True(s.Normalize());
         Assert.Equal(AppConstants.MaxZones, s.Zones.Count);
     }
@@ -80,6 +80,23 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task ZonesByLedIndex_BecomeZonesByKeyId_AndAreWrittenThatWay()
+    {
+        File.WriteAllText(FilePath, """{"Zones": [{"KeyIndices": [0, 1, 106], "Effect": "Wave"}]}""");
+        await using (var service = new SettingsService(_log, FilePath))
+        {
+            Assert.Equal(new[] { 0x00, 0x01, 0xB4 }, Assert.Single(service.Settings.Zones).KeyIds);
+            service.Save();
+        }
+
+        Assert.DoesNotContain("KeyIndices", File.ReadAllText(FilePath));
+        Assert.Empty(_log.Lines);
+        Zone zone = ZoneMapping.ToZone(Assert.Single(new SettingsService(_log, FilePath).Settings.Zones));
+        Assert.Equal(new byte[] { 0x00, 0x01, 0xB4 }, zone.KeyIds);
+        Assert.Equal(EffectChoice.Wave, zone.Effect);
+    }
+
+    [Fact]
     public async Task EverySetting_SurvivesASaveAndALoad()
     {
         await using (var service = new SettingsService(_log, FilePath))
@@ -89,7 +106,7 @@ public sealed class SettingsTests : IDisposable
             service.Settings.MetricLayout = MetricLayoutChoice.Diagonal;
             service.Settings.Zones.Add(new ZoneSetting
             {
-                KeyIndices = new[] { 3 }, Effect = EffectChoice.Audio, AudioMode = AudioZoneMode.SolidRainbow,
+                KeyIds = new[] { 3 }, Effect = EffectChoice.Audio, AudioMode = AudioZoneMode.SolidRainbow,
             });
             service.Save();
         }
